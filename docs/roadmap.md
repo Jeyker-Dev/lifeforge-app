@@ -29,6 +29,15 @@ Objetivo: definir hacia dónde va mi vida.
 
 **Listo cuando**: tengo cargadas mis metas reales (por ejemplo, conseguir trabajo) con su plan y sus horas objetivo.
 
+## Fase 1b — Servidor MCP
+
+Adelantada desde la Fase 5 a pedido del dueño (ver `odd/tasks/phase-1b-mcp.md`).
+
+- Tokens personales de API para clientes MCP.
+- Servidor MCP en la API para leer y cargar áreas, metas y planes desde cualquier cliente.
+
+**Listo cuando**: las metas reales están cargadas desde un cliente MCP.
+
 ## Fase 2 — Mi día
 
 Objetivo: convertir las metas en horas reales. Es el corazón de LifeForge.
@@ -56,7 +65,7 @@ Objetivo: convertir las metas en horas reales. Es el corazón de LifeForge.
 
 Opcional por ahora: se decide al cerrar la Fase 4, según el uso real. La API ya la deja posible sin cambios de arquitectura.
 
-- Servidor MCP en la API para que un agente lea metas y proponga el plan del día.
+- Agente que lee las metas por MCP (Fase 1b) y propone el plan del día.
 - Integración con FunWork (proyectos como metas) y Finance (metas de ahorro).
 
 ## Referencias externas
