@@ -70,5 +70,5 @@ Opcional por ahora: se decide al cerrar la Fase 4, según el uso real. La API ya
 
 ## Referencias externas
 
-- Patrones de sincronización y auth: `~/Work/finance` y `ahorra-api`.
+- Patrones de sincronización y auth: `~/Work/rinde` y `ahorra-api`.
 - Infraestructura de deploy y proxy Caddy: `~/Work/funwork/docs/01-architecture.md`.
