@@ -42,3 +42,4 @@ Las tareas viven en FunWork (proyecto LifeForge, id 3); este documento queda com
 - L3: pendiente de Fase 0 que sigue abierto: la prueba de S6 de la Fase 0 en un dispositivo real.
 - L4 (2026-11-25): el dueño decidió mover las tareas a FunWork ("Yes, move to FunWork"). Creadas #55–#61 en el proyecto LifeForge (id 3); T1 en `Doing`.
 - L5 (2026-11-25): T1 (`2fd11c5`) y T2 (`ee2f286`) verificados en `lifeforge-api` `feat/phase-1`: 146 tests, ruff y mypy limpios. Se quitó un bloque duplicado de Specs/Tasks de este documento.
+- L6 (2026-11-26): T1–T6 mergeados a `main` y API desplegada (`26d4b65`, migraciones de `goals` y `goal_actions`). El dueño decidió diferir la carga de metas reales (S4): "quiero que miremos todo esto y lo armemos bien cuando la app ya este lista". T7 queda abierta solo por S4, igual que la prueba de S6 de la Fase 0.
