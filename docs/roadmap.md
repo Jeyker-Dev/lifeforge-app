@@ -68,6 +68,10 @@ Opcional por ahora: se decide al cerrar la Fase 4, según el uso real. La API ya
 - Agente que lee las metas por MCP (Fase 1b) y propone el plan del día.
 - Integración con FunWork (proyectos como metas) y Finance (metas de ahorro).
 
+## Publicación
+
+Decidido el 2026-11-28: las fases se construyen sin publicar. Al terminar la app se genera un APK de release, el dueño lo instala en su celular y la prueba con sus metas reales; recién después se sube a Google Play. Riesgo aceptado: las fases se cierran sin la semana de uso real; por eso el modelo de datos de cada fase se diseña con cuidado, ya que corregirlo exige migraciones.
+
 ## Referencias externas
 
 - Patrones de sincronización y auth: `~/Work/rinde` y `ahorra-api`.
