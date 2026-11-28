@@ -47,9 +47,9 @@ lib/
 ## Flujo de datos
 
 1. La app escribe primero en Drift y encola el cambio en `core/sync` (`sync_outbox`).
-2. Con conexión, `SyncService` ejecuta un ciclo único a la vez (`_inFlight`) en orden: primero empuja el outbox pendiente (`areas` → `goals` → `goal_actions`) y luego descarga cambios por cursor individual en `sync_cursors` en el mismo orden (`areas` → `goals` → `goal_actions`).
+2. Con conexión, `SyncService` ejecuta un ciclo único a la vez (`_inFlight`) en orden: primero empuja el outbox pendiente (`areas` → `goals` → `goal_actions` → `time_blocks` → `time_entries`) y luego descarga cambios por cursor individual en `sync_cursors` en el mismo orden (`areas` → `goals` → `goal_actions` → `time_blocks` → `time_entries`).
 3. La app actualiza Drift con la respuesta canónica del servidor; entradas inválidas (4xx/422) se descartan del outbox conservando la fila local.
-4. Conflictos: gana la última edición según `updated_at` (un empate conserva la versión local); los registros de tiempo solo se agregan y nunca se sobrescriben; los borrados son lógicos (`deleted_at`). Borrar una meta en el cliente marca `deleted_at` también en sus acciones activas y encola un borrado por cada una. Ver [ADR-002](decisions/ADR-002-sync-conflict-rule.md).
+4. Conflictos: en entidades editables (`areas`, `goals`, `goal_actions`, `time_blocks`) gana la última edición según `updated_at` (un empate conserva la versión local); los registros de tiempo (`time_entries`) se crean completos al terminar el cronómetro local, son inmutables salvo borrado lógico (`deleted_at`) y nunca se sobrescriben; los borrados son lógicos (`deleted_at`). Borrar una meta en el cliente marca `deleted_at` en sus acciones activas y en sus bloques futuros, y conserva sus entradas de tiempo. Ver [ADR-002](decisions/ADR-002-sync-conflict-rule.md).
 
 ### Tablas locales en Drift (`AppDatabase`)
 
@@ -58,7 +58,9 @@ lib/
 | `areas` | Caché local de áreas de vida. |
 | `goals` | Caché local de metas por área (métrica, horas semanales objetivo, estado). |
 | `goal_actions` | Caché local de tareas e hitos ordenados por `position` dentro de cada meta. |
-| `sync_outbox` | Cola de cambios locales pendientes de envío por entidad (`area`, `goal`, `goal_action`). |
+| `time_blocks` | Caché local de bloques planificados del día (`goal` o `protected`). |
+| `time_entries` | Caché local de registros de tiempo real inmutables. |
+| `sync_outbox` | Cola de cambios locales pendientes de envío por entidad (`area`, `goal`, `goal_action`, `time_block`, `time_entry`). |
 | `sync_cursors` | Último `server_updated_at` recibido por entidad para pulls incrementales. |
 
 ## Convenciones críticas
