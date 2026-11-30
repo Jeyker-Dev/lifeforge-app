@@ -9,6 +9,10 @@ import '../../features/areas/domain/area.dart';
 import '../../features/areas/domain/area_repository.dart';
 import '../../features/auth/domain/auth.dart';
 import '../../features/auth/presentation/auth_controller.dart';
+import '../../features/day/data/drift_time_block_repository.dart';
+import '../../features/day/data/time_blocks_remote.dart';
+import '../../features/day/domain/time_block.dart';
+import '../../features/day/domain/time_block_repository.dart';
 import '../../features/goals/data/drift_goal_action_repository.dart';
 import '../../features/goals/data/drift_goal_repository.dart';
 import '../../features/goals/data/goal_actions_remote.dart';
@@ -17,6 +21,10 @@ import '../../features/goals/domain/goal.dart';
 import '../../features/goals/domain/goal_action.dart';
 import '../../features/goals/domain/goal_action_repository.dart';
 import '../../features/goals/domain/goal_repository.dart';
+import '../../features/tracking/data/drift_time_entry_repository.dart';
+import '../../features/tracking/data/time_entries_remote.dart';
+import '../../features/tracking/domain/time_entry.dart';
+import '../../features/tracking/domain/time_entry_repository.dart';
 import '../db/database_provider.dart';
 import '../network/providers.dart';
 import 'sync_service.dart';
@@ -33,12 +41,22 @@ final goalActionsRemoteProvider = Provider<GoalActionsRemote>(
   (ref) => HttpGoalActionsRemote(ref.watch(apiClientProvider)),
 );
 
+final timeBlocksRemoteProvider = Provider<TimeBlocksRemote>(
+  (ref) => HttpTimeBlocksRemote(ref.watch(apiClientProvider)),
+);
+
+final timeEntriesRemoteProvider = Provider<TimeEntriesRemote>(
+  (ref) => HttpTimeEntriesRemote(ref.watch(apiClientProvider)),
+);
+
 final syncServiceProvider = Provider<SyncService>(
   (ref) => SyncService(
     ref.watch(appDatabaseProvider),
     ref.watch(areasRemoteProvider),
     goalsRemote: ref.watch(goalsRemoteProvider),
     goalActionsRemote: ref.watch(goalActionsRemoteProvider),
+    timeBlocksRemote: ref.watch(timeBlocksRemoteProvider),
+    timeEntriesRemote: ref.watch(timeEntriesRemoteProvider),
   ),
 );
 
@@ -63,6 +81,18 @@ final goalActionRepositoryProvider = Provider<GoalActionRepository>((ref) {
   );
 });
 
+final timeBlockRepositoryProvider = Provider<TimeBlockRepository>((ref) {
+  final db = ref.watch(appDatabaseProvider);
+  final sync = ref.watch(syncServiceProvider);
+  return DriftTimeBlockRepository(db, onWrite: () => unawaited(sync.syncAll()));
+});
+
+final timeEntryRepositoryProvider = Provider<TimeEntryRepository>((ref) {
+  final db = ref.watch(appDatabaseProvider);
+  final sync = ref.watch(syncServiceProvider);
+  return DriftTimeEntryRepository(db, onWrite: () => unawaited(sync.syncAll()));
+});
+
 final areasStreamProvider = StreamProvider<List<Area>>(
   (ref) => ref.watch(areaRepositoryProvider).watchAll(),
 );
@@ -76,6 +106,15 @@ final goalActionsStreamProvider =
       (ref, goalId) =>
           ref.watch(goalActionRepositoryProvider).watchByGoal(goalId),
     );
+
+final timeBlocksByDateStreamProvider =
+    StreamProvider.family<List<TimeBlock>, DateTime>(
+      (ref, date) => ref.watch(timeBlockRepositoryProvider).watchByDate(date),
+    );
+
+final timeEntriesStreamProvider = StreamProvider<List<TimeEntry>>(
+  (ref) => ref.watch(timeEntryRepositoryProvider).watchAll(),
+);
 
 /// Emits connectivity transitions from [Connectivity.onConnectivityChanged].
 final connectivityStreamProvider = StreamProvider<List<ConnectivityResult>>(
