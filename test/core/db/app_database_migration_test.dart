@@ -46,12 +46,83 @@ class _V1Database extends GeneratedDatabase {
   );
 }
 
+class _V2Database extends GeneratedDatabase {
+  _V2Database(super.e);
+
+  @override
+  int get schemaVersion => 2;
+
+  @override
+  List<TableInfo<Table, dynamic>> get allTables => const [];
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) async {
+      await customStatement('''
+        CREATE TABLE areas (
+          id TEXT NOT NULL PRIMARY KEY,
+          name TEXT NOT NULL,
+          color TEXT NOT NULL,
+          position INTEGER NOT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT NULL,
+          server_updated_at TEXT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE goals (
+          id TEXT NOT NULL PRIMARY KEY,
+          area_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          why TEXT NULL,
+          target_date TEXT NULL,
+          metric_current REAL NOT NULL,
+          metric_target REAL NOT NULL,
+          metric_unit TEXT NOT NULL,
+          weekly_hours_target REAL NOT NULL,
+          status TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT NULL,
+          server_updated_at TEXT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE goal_actions (
+          id TEXT NOT NULL PRIMARY KEY,
+          goal_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          done INTEGER NOT NULL,
+          position INTEGER NOT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT NULL,
+          server_updated_at TEXT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE sync_outbox (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          entity TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE sync_cursors (
+          entity TEXT NOT NULL PRIMARY KEY,
+          cursor TEXT NOT NULL
+        )
+      ''');
+    },
+  );
+}
+
 void main() {
   test(
-    'migrating from schema v1 to v2 preserves areas and creates goals and goal_actions',
+    'migrating from schema v1 preserves areas and creates goals, goal_actions, time_blocks and time_entries',
     () async {
       final tempDir = await Directory.systemTemp.createTemp(
-        'lifeforge_migration_',
+        'lifeforge_migration_v1_',
       );
       addTearDown(() => tempDir.delete(recursive: true));
       final dbFile = File('${tempDir.path}/lifeforge.sqlite');
@@ -81,10 +152,10 @@ void main() {
       );
       await v1.close();
 
-      final v2 = AppDatabase(NativeDatabase(dbFile));
-      addTearDown(v2.close);
+      final db = AppDatabase(NativeDatabase(dbFile));
+      addTearDown(db.close);
 
-      final areas = await v2.select(v2.areas).get();
+      final areas = await db.select(db.areas).get();
       expect(areas, hasLength(1));
       expect(areas.single.id, 'area-1');
       expect(areas.single.name, 'Carrera');
@@ -92,12 +163,12 @@ void main() {
       expect(areas.single.position, 0);
       expect(areas.single.serverUpdatedAt, '2026-11-24T12:00:01.000Z');
 
-      final cursors = await v2.select(v2.syncCursors).get();
+      final cursors = await db.select(db.syncCursors).get();
       expect(cursors.single.entity, 'area');
       expect(cursors.single.cursor, 'cursor-v1');
 
-      await v2
-          .into(v2.goals)
+      await db
+          .into(db.goals)
           .insert(
             GoalsCompanion.insert(
               id: 'goal-1',
@@ -111,8 +182,8 @@ void main() {
               updatedAt: '2026-11-25T12:00:00.000Z',
             ),
           );
-      await v2
-          .into(v2.goalActions)
+      await db
+          .into(db.goalActions)
           .insert(
             GoalActionsCompanion.insert(
               id: 'action-1',
@@ -124,9 +195,159 @@ void main() {
               updatedAt: '2026-11-25T12:00:00.000Z',
             ),
           );
+      await db
+          .into(db.timeBlocks)
+          .insert(
+            TimeBlocksCompanion.insert(
+              id: 'block-1',
+              date: '2026-11-28',
+              startAt: '2026-11-28T09:00:00.000Z',
+              endAt: '2026-11-28T10:00:00.000Z',
+              kind: 'goal',
+              goalId: const Value('goal-1'),
+              title: 'Deep work',
+              updatedAt: '2026-11-28T08:00:00.000Z',
+            ),
+          );
+      await db
+          .into(db.timeEntries)
+          .insert(
+            TimeEntriesCompanion.insert(
+              id: 'entry-1',
+              startedAt: '2026-11-28T09:00:00.000Z',
+              endedAt: '2026-11-28T09:45:00.000Z',
+              goalId: const Value('goal-1'),
+              blockId: const Value('block-1'),
+              updatedAt: '2026-11-28T09:45:00.000Z',
+            ),
+          );
 
-      expect(await v2.select(v2.goals).get(), hasLength(1));
-      expect(await v2.select(v2.goalActions).get(), hasLength(1));
+      expect(await db.select(db.goals).get(), hasLength(1));
+      expect(await db.select(db.goalActions).get(), hasLength(1));
+      expect(await db.select(db.timeBlocks).get(), hasLength(1));
+      expect(await db.select(db.timeEntries).get(), hasLength(1));
+    },
+  );
+
+  test(
+    'migrating from schema v2 to v3 preserves existing data and creates time_blocks and time_entries',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'lifeforge_migration_v2_',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+      final dbFile = File('${tempDir.path}/lifeforge.sqlite');
+
+      final v2 = _V2Database(NativeDatabase(dbFile));
+      await v2.customInsert(
+        '''
+        INSERT INTO areas (id, name, color, position, updated_at, deleted_at, server_updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ''',
+        variables: [
+          Variable.withString('area-1'),
+          Variable.withString('Carrera'),
+          Variable.withString('#D4A373'),
+          Variable.withInt(0),
+          Variable.withString('2026-11-24T12:00:00.000Z'),
+          const Variable<String>(null),
+          Variable.withString('2026-11-24T12:00:01.000Z'),
+        ],
+      );
+      await v2.customInsert(
+        '''
+        INSERT INTO goals (id, area_id, title, why, target_date, metric_current, metric_target, metric_unit, weekly_hours_target, status, updated_at, deleted_at, server_updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''',
+        variables: [
+          Variable.withString('goal-1'),
+          Variable.withString('area-1'),
+          Variable.withString('Ship Phase 2'),
+          const Variable<String>(null),
+          const Variable<String>(null),
+          Variable.withReal(1),
+          Variable.withReal(6),
+          Variable.withString('tasks'),
+          Variable.withReal(8),
+          Variable.withString('active'),
+          Variable.withString('2026-11-25T12:00:00.000Z'),
+          const Variable<String>(null),
+          Variable.withString('2026-11-25T12:00:01.000Z'),
+        ],
+      );
+      await v2.customInsert(
+        '''
+        INSERT INTO goal_actions (id, goal_id, title, kind, done, position, updated_at, deleted_at, server_updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''',
+        variables: [
+          Variable.withString('action-1'),
+          Variable.withString('goal-1'),
+          Variable.withString('Sync tables'),
+          Variable.withString('task'),
+          Variable.withInt(0),
+          Variable.withInt(0),
+          Variable.withString('2026-11-25T12:00:00.000Z'),
+          const Variable<String>(null),
+          Variable.withString('2026-11-25T12:00:01.000Z'),
+        ],
+      );
+      await v2.customInsert(
+        'INSERT INTO sync_cursors (entity, cursor) VALUES (?, ?)',
+        variables: [
+          Variable.withString('goal'),
+          Variable.withString('cursor-goal-v2'),
+        ],
+      );
+      await v2.close();
+
+      final db = AppDatabase(NativeDatabase(dbFile));
+      addTearDown(db.close);
+
+      expect((await db.select(db.areas).get()).single.id, 'area-1');
+      expect((await db.select(db.goals).get()).single.id, 'goal-1');
+      expect((await db.select(db.goalActions).get()).single.id, 'action-1');
+      expect(
+        (await db.select(db.syncCursors).get()).single.cursor,
+        'cursor-goal-v2',
+      );
+
+      await db
+          .into(db.timeBlocks)
+          .insert(
+            TimeBlocksCompanion.insert(
+              id: 'block-1',
+              date: '2026-11-28',
+              startAt: '2026-11-28T09:00:00.000Z',
+              endAt: '2026-11-28T10:00:00.000Z',
+              kind: 'protected',
+              protectedKind: const Value('rest'),
+              title: 'Break',
+              note: const Value('Short walk'),
+              updatedAt: '2026-11-28T08:00:00.000Z',
+            ),
+          );
+      await db
+          .into(db.timeEntries)
+          .insert(
+            TimeEntriesCompanion.insert(
+              id: 'entry-1',
+              startedAt: '2026-11-28T10:00:00.000Z',
+              endedAt: '2026-11-28T11:00:00.000Z',
+              goalId: const Value('goal-1'),
+              updatedAt: '2026-11-28T11:00:00.000Z',
+            ),
+          );
+
+      final block = (await db.select(db.timeBlocks).get()).single;
+      expect(block.id, 'block-1');
+      expect(block.protectedKind, 'rest');
+      expect(block.note, 'Short walk');
+
+      final entry = (await db.select(db.timeEntries).get()).single;
+      expect(entry.id, 'entry-1');
+      expect(entry.goalId, 'goal-1');
+      expect(entry.blockId, isNull);
     },
   );
 }

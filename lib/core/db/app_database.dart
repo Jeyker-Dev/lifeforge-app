@@ -59,6 +59,43 @@ class GoalActions extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// Local cache of planned time blocks for a day.
+@DataClassName('TimeBlockRow')
+class TimeBlocks extends Table {
+  TextColumn get id => text()();
+  TextColumn get date => text()();
+  TextColumn get startAt => text()();
+  TextColumn get endAt => text()();
+  TextColumn get kind => text()();
+  TextColumn get goalId => text().nullable()();
+  TextColumn get goalActionId => text().nullable()();
+  TextColumn get protectedKind => text().nullable()();
+  TextColumn get title => text()();
+  TextColumn get note => text().nullable()();
+  TextColumn get updatedAt => text()();
+  TextColumn get deletedAt => text().nullable()();
+  TextColumn get serverUpdatedAt => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Local cache of immutable actual time entries.
+@DataClassName('TimeEntryRow')
+class TimeEntries extends Table {
+  TextColumn get id => text()();
+  TextColumn get startedAt => text()();
+  TextColumn get endedAt => text()();
+  TextColumn get goalId => text().nullable()();
+  TextColumn get blockId => text().nullable()();
+  TextColumn get updatedAt => text()();
+  TextColumn get deletedAt => text().nullable()();
+  TextColumn get serverUpdatedAt => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 /// Queue of entities that have local changes waiting to be pushed to the API.
 @DataClassName('SyncOutboxRow')
 class SyncOutbox extends Table {
@@ -78,13 +115,23 @@ class SyncCursors extends Table {
   Set<Column<Object>> get primaryKey => {entity};
 }
 
-@DriftDatabase(tables: [Areas, Goals, GoalActions, SyncOutbox, SyncCursors])
+@DriftDatabase(
+  tables: [
+    Areas,
+    Goals,
+    GoalActions,
+    TimeBlocks,
+    TimeEntries,
+    SyncOutbox,
+    SyncCursors,
+  ],
+)
 class AppDatabase extends _$AppDatabase {
   AppDatabase([QueryExecutor? executor])
     : super(_wrapExecutor(executor ?? _openConnection()));
 
   @override
-  int get schemaVersion => 2;
+  int get schemaVersion => 3;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -93,6 +140,10 @@ class AppDatabase extends _$AppDatabase {
       if (from < 2) {
         await m.createTable(goals);
         await m.createTable(goalActions);
+      }
+      if (from < 3) {
+        await m.createTable(timeBlocks);
+        await m.createTable(timeEntries);
       }
     },
   );
