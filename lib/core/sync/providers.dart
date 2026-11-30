@@ -112,6 +112,12 @@ final timeBlocksByDateStreamProvider =
       (ref, date) => ref.watch(timeBlockRepositoryProvider).watchByDate(date),
     );
 
+/// Provides the current local calendar date (midnight), overridable in tests.
+final todayDateProvider = Provider<DateTime>((ref) {
+  final now = DateTime.now();
+  return DateTime(now.year, now.month, now.day);
+});
+
 final timeEntriesStreamProvider = StreamProvider<List<TimeEntry>>(
   (ref) => ref.watch(timeEntryRepositoryProvider).watchAll(),
 );
