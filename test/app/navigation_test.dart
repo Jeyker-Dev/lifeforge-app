@@ -31,6 +31,9 @@ void main() {
     final actionsRemote = FakeGoalActionsRemote()
       ..putError = const SyncNetworkException()
       ..pullError = const SyncNetworkException();
+    final blocksRemote = FakeTimeBlocksRemote()
+      ..putError = const SyncNetworkException()
+      ..pullError = const SyncNetworkException();
 
     await tester.pumpWidget(
       ProviderScope(
@@ -41,6 +44,7 @@ void main() {
           areasRemoteProvider.overrideWithValue(areasRemote),
           goalsRemoteProvider.overrideWithValue(goalsRemote),
           goalActionsRemoteProvider.overrideWithValue(actionsRemote),
+          timeBlocksRemoteProvider.overrideWithValue(blocksRemote),
           connectivityStreamProvider.overrideWith(
             (ref) => const Stream.empty(),
           ),
@@ -104,12 +108,15 @@ void main() {
   });
 
   testWidgets(
-    'home areas screen (create, rename, color, delete) works in shell',
+    'areas screen (create, rename, color, delete) works via Áreas button in shell',
     (tester) async {
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
 
       await pumpSignedInApp(tester, db);
+
+      await tester.tap(find.byTooltip('Áreas'));
+      await tester.pumpAndSettle();
 
       // Create
       await tester.tap(find.byTooltip('Nueva área'));
@@ -149,7 +156,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Eliminar'));
       await tester.pumpAndSettle();
       expect(find.text('Bienestar'), findsNothing);
-      expect(find.text('Tu día se forja aquí.'), findsOneWidget);
+      expect(find.text('Aún no tienes áreas.'), findsOneWidget);
     },
   );
 
