@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/db/app_database.dart';
+import '../../day/data/drift_time_block_repository.dart';
 import '../domain/goal.dart';
 import '../domain/goal_repository.dart';
 import 'drift_goal_action_repository.dart';
@@ -166,7 +167,8 @@ class DriftGoalRepository implements GoalRepository {
 
   @override
   Future<void> delete(String id) async {
-    final nowIso = _nowUtc().toIso8601String();
+    final now = _nowUtc();
+    final nowIso = now.toIso8601String();
     var wrote = false;
     await _db.transaction(() async {
       final count =
@@ -187,22 +189,47 @@ class DriftGoalRepository implements GoalRepository {
       final activeActions = await (_db.select(
         _db.goalActions,
       )..where((t) => t.goalId.equals(id) & t.deletedAt.isNull())).get();
-      if (activeActions.isEmpty) return;
-
-      await (_db.update(
-        _db.goalActions,
-      )..where((t) => t.goalId.equals(id) & t.deletedAt.isNull())).write(
-        GoalActionsCompanion(
-          deletedAt: Value(nowIso),
-          updatedAt: Value(nowIso),
-        ),
-      );
-      for (final action in activeActions) {
-        await _db.enqueueOutbox(
-          entity: DriftGoalActionRepository.entityName,
-          entityId: action.id,
-          createdAt: nowIso,
+      if (activeActions.isNotEmpty) {
+        await (_db.update(
+          _db.goalActions,
+        )..where((t) => t.goalId.equals(id) & t.deletedAt.isNull())).write(
+          GoalActionsCompanion(
+            deletedAt: Value(nowIso),
+            updatedAt: Value(nowIso),
+          ),
         );
+        for (final action in activeActions) {
+          await _db.enqueueOutbox(
+            entity: DriftGoalActionRepository.entityName,
+            entityId: action.id,
+            createdAt: nowIso,
+          );
+        }
+      }
+
+      final activeBlocks = await (_db.select(
+        _db.timeBlocks,
+      )..where((t) => t.goalId.equals(id) & t.deletedAt.isNull())).get();
+      final futureBlockIds = [
+        for (final block in activeBlocks)
+          if (DateTime.parse(block.startAt).toUtc().isAfter(now)) block.id,
+      ];
+      if (futureBlockIds.isNotEmpty) {
+        await (_db.update(
+          _db.timeBlocks,
+        )..where((t) => t.id.isIn(futureBlockIds))).write(
+          TimeBlocksCompanion(
+            deletedAt: Value(nowIso),
+            updatedAt: Value(nowIso),
+          ),
+        );
+        for (final blockId in futureBlockIds) {
+          await _db.enqueueOutbox(
+            entity: DriftTimeBlockRepository.entityName,
+            entityId: blockId,
+            createdAt: nowIso,
+          );
+        }
       }
     });
     if (wrote) _onWrite?.call();
