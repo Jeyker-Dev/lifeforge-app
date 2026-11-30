@@ -33,4 +33,16 @@ abstract interface class TimeBlockRepository {
 
   /// Soft-deletes a time block locally and enqueues a sync outbox entry.
   Future<void> delete(String id);
+
+  /// Copies all active time blocks from [sourceDate] to [targetDate] as new,
+  /// independent blocks in a single transaction.
+  ///
+  /// Aborts with zero writes or outbox entries and throws
+  /// [TimeBlockCopyConflictException] for the first conflicting block if any
+  /// block overlaps an existing block on [targetDate] or references a missing,
+  /// deleted, or mismatched goal/action.
+  Future<List<TimeBlock>> copyDay({
+    required DateTime sourceDate,
+    required DateTime targetDate,
+  });
 }

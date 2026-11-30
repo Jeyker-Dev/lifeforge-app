@@ -355,4 +355,272 @@ void main() {
     expect(await db.select(db.timeBlocks).get(), isEmpty);
     expect(await db.select(db.syncOutbox).get(), isEmpty);
   });
+
+  group('copyDay', () {
+    final sourceDay = DateTime.utc(2026, 11, 28);
+    final targetDay = DateTime.utc(2026, 11, 30);
+
+    test(
+      'successful copy creates independent blocks and outbox entries (S2)',
+      () async {
+        final goalId = await createActiveGoal();
+        final action = await actionRepo.upsert(
+          goalId: goalId,
+          title: 'Write tests',
+          kind: GoalActionKind.task,
+        );
+        final sourceGoal = await blockRepo.upsert(
+          date: sourceDay,
+          startAt: DateTime(2026, 11, 28, 9, 0).toUtc(),
+          endAt: DateTime(2026, 11, 28, 10, 30).toUtc(),
+          kind: TimeBlockKind.goal,
+          goalId: goalId,
+          goalActionId: action.id,
+          title: 'Write tests',
+          note: 'Focus',
+        );
+        final sourceRest = await blockRepo.upsert(
+          date: sourceDay,
+          startAt: DateTime(2026, 11, 28, 11, 0).toUtc(),
+          endAt: DateTime(2026, 11, 28, 11, 30).toUtc(),
+          kind: TimeBlockKind.protected,
+          protectedKind: ProtectedBlockKind.rest,
+          title: 'Walk',
+        );
+        await (db.update(
+          db.timeBlocks,
+        )..where((t) => t.id.equals(sourceGoal.id))).write(
+          const TimeBlocksCompanion(
+            serverUpdatedAt: Value('2026-11-28T08:05:00.000Z'),
+          ),
+        );
+        await db.delete(db.syncOutbox).go();
+
+        now = now.add(const Duration(days: 2));
+        final copied = await blockRepo.copyDay(
+          sourceDate: sourceDay,
+          targetDate: targetDay,
+        );
+
+        expect(copied, hasLength(2));
+        expect(copied[0].id, isNot(sourceGoal.id));
+        expect(copied[1].id, isNot(sourceRest.id));
+        expect(copied[0].date, targetDay);
+        expect(copied[0].startAt, DateTime(2026, 11, 30, 9, 0).toUtc());
+        expect(copied[0].endAt, DateTime(2026, 11, 30, 10, 30).toUtc());
+        expect(copied[0].goalId, goalId);
+        expect(copied[0].goalActionId, action.id);
+        expect(copied[0].title, 'Write tests');
+        expect(copied[0].note, 'Focus');
+        expect(copied[0].serverUpdatedAt, isNull);
+        expect(copied[0].pendingSync, isTrue);
+
+        expect(copied[1].date, targetDay);
+        expect(copied[1].startAt, DateTime(2026, 11, 30, 11, 0).toUtc());
+        expect(copied[1].endAt, DateTime(2026, 11, 30, 11, 30).toUtc());
+        expect(copied[1].kind, TimeBlockKind.protected);
+        expect(copied[1].protectedKind, ProtectedBlockKind.rest);
+        expect(copied[1].title, 'Walk');
+
+        final outbox = await db.select(db.syncOutbox).get();
+        expect(outbox.map((e) => (e.entity, e.entityId)), [
+          ('time_block', copied[0].id),
+          ('time_block', copied[1].id),
+        ]);
+
+        // Modifying or deleting a copied block does not affect the source day.
+        await blockRepo.delete(copied[0].id);
+        final sourceAfterDelete = await blockRepo.watchByDate(sourceDay).first;
+        expect(sourceAfterDelete, hasLength(2));
+      },
+    );
+
+    test(
+      'overlap on target day aborts entire copy with no rows and no outbox entries (A2)',
+      () async {
+        final goalId = await createActiveGoal();
+        await blockRepo.upsert(
+          date: sourceDay,
+          startAt: DateTime(2026, 11, 28, 9, 0).toUtc(),
+          endAt: DateTime(2026, 11, 28, 10, 0).toUtc(),
+          kind: TimeBlockKind.goal,
+          goalId: goalId,
+          title: 'First source block',
+        );
+        final secondStart = DateTime(2026, 11, 28, 14, 0).toUtc();
+        final secondEnd = DateTime(2026, 11, 28, 15, 0).toUtc();
+        await blockRepo.upsert(
+          date: sourceDay,
+          startAt: secondStart,
+          endAt: secondEnd,
+          kind: TimeBlockKind.protected,
+          protectedKind: ProtectedBlockKind.buffer,
+          title: 'Conflicting afternoon block',
+        );
+        final existingTarget = await blockRepo.upsert(
+          date: targetDay,
+          startAt: DateTime(2026, 11, 30, 14, 30).toUtc(),
+          endAt: DateTime(2026, 11, 30, 15, 30).toUtc(),
+          kind: TimeBlockKind.protected,
+          protectedKind: ProtectedBlockKind.rest,
+          title: 'Existing target block',
+        );
+        await db.delete(db.syncOutbox).go();
+
+        await expectLater(
+          blockRepo.copyDay(sourceDate: sourceDay, targetDate: targetDay),
+          throwsA(
+            isA<TimeBlockCopyConflictException>()
+                .having(
+                  (e) => e.reason,
+                  'reason',
+                  TimeBlockValidationReason.overlappingBlock,
+                )
+                .having(
+                  (e) => e.blockTitle,
+                  'blockTitle',
+                  'Conflicting afternoon block',
+                )
+                .having((e) => e.sourceStartAt, 'sourceStartAt', secondStart)
+                .having((e) => e.sourceEndAt, 'sourceEndAt', secondEnd),
+          ),
+        );
+
+        final targetBlocks = await blockRepo.watchByDate(targetDay).first;
+        expect(targetBlocks.map((b) => b.id), [existingTarget.id]);
+        expect(await db.select(db.syncOutbox).get(), isEmpty);
+      },
+    );
+
+    test(
+      'deleted goal or deleted action on a source block aborts whole copy',
+      () async {
+        final validGoalId = await createActiveGoal(title: 'Valid goal');
+        final doomedGoalId = await createActiveGoal(title: 'Doomed goal');
+        await blockRepo.upsert(
+          date: sourceDay,
+          startAt: DateTime(2026, 11, 28, 8, 0).toUtc(),
+          endAt: DateTime(2026, 11, 28, 9, 0).toUtc(),
+          kind: TimeBlockKind.goal,
+          goalId: validGoalId,
+          title: 'Earlier valid block',
+        );
+        final doomedStart = DateTime(2026, 11, 28, 10, 0).toUtc();
+        final doomedEnd = DateTime(2026, 11, 28, 11, 0).toUtc();
+        await blockRepo.upsert(
+          date: sourceDay,
+          startAt: doomedStart,
+          endAt: doomedEnd,
+          kind: TimeBlockKind.goal,
+          goalId: doomedGoalId,
+          title: 'Block with deleted goal',
+        );
+        // Deleting the goal after the source day is in the past leaves the past
+        // block intact, simulating copying from a past day after goal deletion.
+        now = DateTime.utc(2026, 11, 29, 8);
+        await goalRepo.delete(doomedGoalId);
+        await db.delete(db.syncOutbox).go();
+
+        await expectLater(
+          blockRepo.copyDay(sourceDate: sourceDay, targetDate: targetDay),
+          throwsA(
+            isA<TimeBlockCopyConflictException>()
+                .having(
+                  (e) => e.reason,
+                  'reason',
+                  TimeBlockValidationReason.inactiveOrMissingGoal,
+                )
+                .having(
+                  (e) => e.blockTitle,
+                  'blockTitle',
+                  'Block with deleted goal',
+                )
+                .having((e) => e.sourceStartAt, 'sourceStartAt', doomedStart)
+                .having((e) => e.sourceEndAt, 'sourceEndAt', doomedEnd),
+          ),
+        );
+
+        expect(await blockRepo.watchByDate(targetDay).first, isEmpty);
+        expect(await db.select(db.syncOutbox).get(), isEmpty);
+
+        // Also test deleted goal action on a source block.
+        final action = await actionRepo.upsert(
+          goalId: validGoalId,
+          title: 'Deleted action',
+          kind: GoalActionKind.task,
+        );
+        final actionBlockStart = DateTime(2026, 11, 28, 13, 0).toUtc();
+        final actionBlockEnd = DateTime(2026, 11, 28, 14, 0).toUtc();
+        final actionSourceDay = DateTime.utc(2026, 11, 27);
+        await blockRepo.upsert(
+          date: actionSourceDay,
+          startAt: actionBlockStart,
+          endAt: actionBlockEnd,
+          kind: TimeBlockKind.goal,
+          goalId: validGoalId,
+          goalActionId: action.id,
+          title: 'Block with deleted action',
+        );
+        await actionRepo.delete(action.id);
+        await db.delete(db.syncOutbox).go();
+
+        await expectLater(
+          blockRepo.copyDay(sourceDate: actionSourceDay, targetDate: targetDay),
+          throwsA(
+            isA<TimeBlockCopyConflictException>()
+                .having(
+                  (e) => e.reason,
+                  'reason',
+                  TimeBlockValidationReason.goalActionNotFound,
+                )
+                .having(
+                  (e) => e.blockTitle,
+                  'blockTitle',
+                  'Block with deleted action',
+                )
+                .having(
+                  (e) => e.sourceStartAt,
+                  'sourceStartAt',
+                  actionBlockStart,
+                )
+                .having((e) => e.sourceEndAt, 'sourceEndAt', actionBlockEnd),
+          ),
+        );
+
+        expect(await blockRepo.watchByDate(targetDay).first, isEmpty);
+        expect(await db.select(db.syncOutbox).get(), isEmpty);
+      },
+    );
+
+    test(
+      'source block crossing midnight (A4) is copied to the day it starts on',
+      () async {
+        final sleepStart = DateTime(2026, 11, 28, 23, 0).toUtc();
+        final sleepEnd = DateTime(2026, 11, 29, 7, 0).toUtc();
+        await blockRepo.upsert(
+          date: sourceDay,
+          startAt: sleepStart,
+          endAt: sleepEnd,
+          kind: TimeBlockKind.protected,
+          protectedKind: ProtectedBlockKind.sleep,
+          title: 'Sleep',
+        );
+        await db.delete(db.syncOutbox).go();
+
+        final copied = await blockRepo.copyDay(
+          sourceDate: sourceDay,
+          targetDate: targetDay,
+        );
+
+        expect(copied, hasLength(1));
+        expect(copied.single.date, targetDay);
+        expect(copied.single.startAt, DateTime(2026, 11, 30, 23, 0).toUtc());
+        expect(copied.single.endAt, DateTime(2026, 12, 1, 7, 0).toUtc());
+        expect(
+          await blockRepo.watchByDate(DateTime.utc(2026, 12, 1)).first,
+          isEmpty,
+        );
+      },
+    );
+  });
 }

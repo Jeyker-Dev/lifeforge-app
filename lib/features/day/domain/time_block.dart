@@ -60,6 +60,28 @@ class TimeBlockValidationException implements Exception {
   String toString() => 'TimeBlockValidationException($reason): $message';
 }
 
+/// Thrown when [TimeBlockRepository.copyDay] aborts due to a conflicting or
+/// invalid source block.
+class TimeBlockCopyConflictException implements Exception {
+  const TimeBlockCopyConflictException({
+    required this.reason,
+    required this.blockTitle,
+    required this.sourceStartAt,
+    required this.sourceEndAt,
+    required this.message,
+  });
+
+  final TimeBlockValidationReason reason;
+  final String blockTitle;
+  final DateTime sourceStartAt;
+  final DateTime sourceEndAt;
+  final String message;
+
+  @override
+  String toString() =>
+      'TimeBlockCopyConflictException($reason, $blockTitle): $message';
+}
+
 /// Validates pure [TimeBlock] field invariants matching the API and returns
 /// the trimmed title.
 String validateTimeBlockFields({
