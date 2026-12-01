@@ -21,6 +21,7 @@ import '../../tracking/presentation/end_time_adjust_dialog.dart';
 import '../../tracking/presentation/log_time_sheet.dart';
 import '../../tracking/presentation/time_entry_card.dart';
 import '../../tracking/presentation/tracking_formatting.dart';
+import 'area_ring_card.dart';
 
 /// "Hoy" screen showing the day's forged time, planned timeline, local
 /// stopwatch, and immutable time entries.
@@ -293,6 +294,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
         const <TimeEntry>[];
     final areas = ref.watch(areasStreamProvider).value ?? const <Area>[];
     final goals = ref.watch(goalsStreamProvider).value ?? const <Goal>[];
+    final weekSummary = ref.watch(currentWeekSummaryProvider);
 
     final areaById = {for (final a in areas) a.id: a};
     final goalById = {for (final g in goals) g.id: g};
@@ -361,6 +363,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
           SliverToBoxAdapter(
             child: _ForgedSummaryPill(text: formatForgedToday(todayEntries)),
           ),
+          if (weekSummary.areas.isNotEmpty)
+            SliverToBoxAdapter(
+              child: AreaRingsSection(areas: weekSummary.areas),
+            ),
           if (showTopTimerBanner)
             SliverToBoxAdapter(
               child: ActiveTimerBanner(

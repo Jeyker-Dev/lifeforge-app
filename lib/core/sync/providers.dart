@@ -30,6 +30,7 @@ import '../../features/tracking/domain/running_timer.dart';
 import '../../features/tracking/domain/running_timer_repository.dart';
 import '../../features/tracking/domain/time_entry.dart';
 import '../../features/tracking/domain/time_entry_repository.dart';
+import '../../features/week/domain/weekly_summary.dart';
 import '../db/database_provider.dart';
 import '../network/providers.dart';
 import 'sync_service.dart';
@@ -174,6 +175,64 @@ final timeEntriesByDateStreamProvider =
 final activeTimerStreamProvider = StreamProvider<RunningTimer?>(
   (ref) => ref.watch(runningTimerRepositoryProvider).watchActive(),
 );
+
+/// Current Monday-to-Sunday [WeekRange] based on [todayDateProvider] (A1, A3).
+final currentWeekRangeProvider = Provider<WeekRange>(
+  (ref) => weekRangeForLocalDate(ref.watch(todayDateProvider)),
+);
+
+/// Watches planned time blocks across a padded +/- 1 day window around the
+/// current week so [computeWeeklySummary] can assign blocks using local start
+/// time (A3, A4).
+final weeklyTimeBlocksStreamProvider = StreamProvider<List<TimeBlock>>((ref) {
+  final week = ref.watch(currentWeekRangeProvider);
+  final padStart = DateTime.utc(
+    week.startDate.year,
+    week.startDate.month,
+    week.startDate.day - 1,
+  );
+  final padEnd = DateTime.utc(
+    week.endDateInclusive.year,
+    week.endDateInclusive.month,
+    week.endDateInclusive.day + 1,
+  );
+  return ref.watch(timeBlockRepositoryProvider).watchRange(padStart, padEnd);
+});
+
+/// Watches active time entries whose `started_at` falls in the current local
+/// Monday-to-Sunday week (A1, A3, A4).
+final weeklyTimeEntriesStreamProvider = StreamProvider<List<TimeEntry>>((ref) {
+  final week = ref.watch(currentWeekRangeProvider);
+  final startUtc = DateTime(
+    week.startDate.year,
+    week.startDate.month,
+    week.startDate.day,
+  ).toUtc();
+  final endUtc = DateTime(
+    week.endDateExclusive.year,
+    week.endDateExclusive.month,
+    week.endDateExclusive.day,
+  ).toUtc();
+  return ref.watch(timeEntryRepositoryProvider).watchRange(startUtc, endUtc);
+});
+
+/// Computes the reactive [WeeklySummary] for the current week (S6).
+final currentWeekSummaryProvider = Provider<WeeklySummary>((ref) {
+  final week = ref.watch(currentWeekRangeProvider);
+  final areas = ref.watch(areasStreamProvider).value ?? const <Area>[];
+  final goals = ref.watch(goalsStreamProvider).value ?? const <Goal>[];
+  final blocks =
+      ref.watch(weeklyTimeBlocksStreamProvider).value ?? const <TimeBlock>[];
+  final entries =
+      ref.watch(weeklyTimeEntriesStreamProvider).value ?? const <TimeEntry>[];
+  return computeWeeklySummary(
+    week: week,
+    areas: areas,
+    goals: goals,
+    blocks: blocks,
+    entries: entries,
+  );
+});
 
 /// Provides a UTC clock callback, overridable in tests.
 final nowUtcProvider = Provider<DateTime Function()>(

@@ -1,3 +1,4 @@
+import 'package:drift/drift.dart' show Value;
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,9 +11,12 @@ import 'package:lifeforge/core/sync/sync_exceptions.dart';
 import 'package:lifeforge/features/areas/data/drift_area_repository.dart';
 import 'package:lifeforge/features/day/data/drift_time_block_repository.dart';
 import 'package:lifeforge/features/day/domain/time_block.dart';
+import 'package:lifeforge/features/day/presentation/day_timeline_item.dart';
 import 'package:lifeforge/features/goals/data/drift_goal_action_repository.dart';
 import 'package:lifeforge/features/goals/data/drift_goal_repository.dart';
+import 'package:lifeforge/features/goals/domain/goal.dart';
 import 'package:lifeforge/features/goals/domain/goal_action.dart';
+import 'package:lifeforge/features/home/presentation/area_ring_card.dart';
 import 'package:lifeforge/features/home/presentation/home_screen.dart';
 import 'package:lifeforge/features/tracking/data/drift_running_timer_repository.dart';
 import 'package:lifeforge/features/tracking/data/drift_time_entry_repository.dart';
@@ -126,10 +130,24 @@ void main() {
 
       expect(find.text('3 bloques'), findsOneWidget);
       expect(find.text('09:00 – 10:30'), findsOneWidget);
-      expect(find.text('Carrera'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(DayTimelineItem),
+          matching: find.text('Carrera'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(AreaRingCard),
+          matching: find.text('Carrera'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Aplicar a ofertas'), findsOneWidget);
       expect(find.text('Enviar CV actualizado'), findsOneWidget);
       expect(find.text('1 h 30 min'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('11:00 – 11:15'), 200);
       expect(find.text('11:00 – 11:15'), findsOneWidget);
       expect(find.text('15 min'), findsOneWidget);
 
@@ -383,6 +401,8 @@ void main() {
       expect(find.text('Forjaste 0 h 0 min hoy'), findsOneWidget);
       expect(find.text('Empezar'), findsOneWidget);
 
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -160));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Empezar'));
       await tester.pumpAndSettle();
 
@@ -399,6 +419,8 @@ void main() {
 
       expect(await timerRepo.getActive(), isNull);
       expect(find.text('EN CURSO'), findsNothing);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 160));
+      await tester.pumpAndSettle();
       expect(find.text('Forjaste 0 h 45 min hoy'), findsOneWidget);
 
       final entries = await entryRepo.watchAll().first;
@@ -481,6 +503,8 @@ void main() {
       clock = DateTime(2026, 11, 30, 10, 30).toUtc();
       await pumpHoy(tester, db, clock: () => clock);
 
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -160));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Terminar'));
       await tester.pumpAndSettle();
 
@@ -501,6 +525,8 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(await timerRepo.getActive(), isNull);
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 160));
+      await tester.pumpAndSettle();
       expect(find.text('Forjaste 1 h 0 min hoy'), findsOneWidget);
       final blockEntry = (await entryRepo.watchAll().first).single;
       expect(blockEntry.endedAt, block.endAt);
@@ -661,6 +687,227 @@ void main() {
       expect(notifClient.scheduled.values.map((n) => n.title), [
         'Almuerzo ayer',
       ]);
+    },
+  );
+
+  testWidgets(
+    'renders area rings on Hoy with active-only weekly targets, current week real hours, and Forjaste hoy regression (S6, A1, A3, A4)',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      final areaRepo = DriftAreaRepository(db);
+      final goalRepo = DriftGoalRepository(db);
+      final blockRepo = DriftTimeBlockRepository(db);
+      final entryRepo = DriftTimeEntryRepository(db);
+
+      final carrera = await areaRepo.create(name: 'Carrera', color: '#D4A373');
+      final salud = await areaRepo.create(name: 'Salud', color: '#E07A5F');
+      // Ensure Salud is position 0 and Carrera is position 1.
+      await (db.update(db.areas)..where((a) => a.id.equals(salud.id))).write(
+        const AreasCompanion(position: Value(0)),
+      );
+      await (db.update(db.areas)..where((a) => a.id.equals(carrera.id))).write(
+        const AreasCompanion(position: Value(1)),
+      );
+
+      final gRun = await goalRepo.upsert(
+        areaId: salud.id,
+        title: 'Correr',
+        metricCurrent: 0,
+        metricTarget: 10,
+        metricUnit: 'km',
+        weeklyHoursTarget: 3,
+      );
+      await goalRepo.upsert(
+        areaId: salud.id,
+        title: 'Dormir bien',
+        metricCurrent: 0,
+        metricTarget: 7,
+        metricUnit: 'noches',
+        weeklyHoursTarget: 1.5,
+      );
+      await goalRepo.upsert(
+        areaId: salud.id,
+        title: 'Meta cumplida',
+        metricCurrent: 10,
+        metricTarget: 10,
+        metricUnit: 'km',
+        weeklyHoursTarget: 10,
+        status: GoalStatus.completed,
+      );
+      final gJob = await goalRepo.upsert(
+        areaId: carrera.id,
+        title: 'Conseguir trabajo',
+        metricCurrent: 1,
+        metricTarget: 5,
+        metricUnit: 'entrevistas',
+        weeklyHoursTarget: 6,
+      );
+
+      // Planned goal block and protected block on today.
+      await blockRepo.upsert(
+        date: today,
+        startAt: DateTime(2026, 11, 30, 9, 0).toUtc(),
+        endAt: DateTime(2026, 11, 30, 11, 0).toUtc(),
+        kind: TimeBlockKind.goal,
+        goalId: gRun.id,
+        title: 'Fondo',
+      );
+      await blockRepo.upsert(
+        date: today,
+        startAt: DateTime(2026, 11, 30, 12, 0).toUtc(),
+        endAt: DateTime(2026, 11, 30, 13, 0).toUtc(),
+        kind: TimeBlockKind.protected,
+        protectedKind: ProtectedBlockKind.rest,
+        title: 'Almuerzo',
+      );
+
+      // Entries:
+      // 1) Previous week (Sunday Nov 29) -> must NOT count in current week or today.
+      await entryRepo.create(
+        startedAt: DateTime(2026, 11, 29, 10, 0).toUtc(),
+        endedAt: DateTime(2026, 11, 29, 12, 0).toUtc(),
+        goalId: gRun.id,
+      );
+      // 2) Wednesday Dec 2 (same week) -> counts in Salud weekly ring, NOT Forjaste hoy.
+      await entryRepo.create(
+        startedAt: DateTime(2026, 12, 2, 7, 0).toUtc(),
+        endedAt: DateTime(2026, 12, 2, 8, 30).toUtc(),
+        goalId: gRun.id,
+      );
+      // 3) Today Nov 30 (45 min) -> counts in BOTH Carrera weekly ring AND Forjaste hoy.
+      await entryRepo.create(
+        startedAt: DateTime(2026, 11, 30, 14, 0).toUtc(),
+        endedAt: DateTime(2026, 11, 30, 14, 45).toUtc(),
+        goalId: gJob.id,
+      );
+      // 4) Sunday Dec 6 23:00 -> Monday Dec 7 00:30 (crosses midnight at week end, A4) -> counts in Carrera this week.
+      await entryRepo.create(
+        startedAt: DateTime(2026, 12, 6, 23, 0).toUtc(),
+        endedAt: DateTime(2026, 12, 7, 0, 30).toUtc(),
+        goalId: gJob.id,
+      );
+
+      await pumpHoy(tester, db);
+
+      expect(find.text('ÁREAS DE VIDA'), findsOneWidget);
+      // Regression: today forged pill counts only Nov 30 (45 min).
+      expect(find.text('Forjaste 0 h 45 min hoy'), findsOneWidget);
+
+      final rings = find.byType(AreaRingCard);
+      expect(rings, findsNWidgets(2));
+
+      final saludRing = find.byKey(ValueKey('area-ring-${salud.id}'));
+      final carreraRing = find.byKey(ValueKey('area-ring-${carrera.id}'));
+      expect(
+        find.descendant(of: saludRing, matching: find.text('Salud')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: saludRing, matching: find.text('33%')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: saludRing,
+          matching: find.text('1 h 30 min / 4 h 30 min'),
+        ),
+        findsOneWidget,
+      );
+
+      expect(
+        find.descendant(of: carreraRing, matching: find.text('Carrera')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: carreraRing, matching: find.text('38%')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: carreraRing,
+          matching: find.text('2 h 15 min / 6 h'),
+        ),
+        findsOneWidget,
+      );
+
+      // Salud (pos 0) renders before Carrera (pos 1).
+      expect(
+        tester.getTopLeft(saludRing).dx,
+        lessThan(tester.getTopLeft(carreraRing).dx),
+      );
+
+      // All ring labels are at least 12px.
+      final ringTexts = tester.widgetList<Text>(
+        find.descendant(of: rings, matching: find.byType(Text)),
+      );
+      for (final text in ringTexts) {
+        expect(text.style?.fontSize ?? 14, greaterThanOrEqualTo(12));
+      }
+    },
+  );
+
+  testWidgets(
+    'renders 5 area rings in a grid on 360px screen without overflow',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final areaRepo = DriftAreaRepository(db);
+      await areaRepo.create(name: 'Salud', color: '#E07A5F');
+      await areaRepo.create(name: 'Carrera', color: '#D4A373');
+      await areaRepo.create(name: 'Finanzas', color: '#81B29A');
+      await areaRepo.create(name: 'Relaciones', color: '#D98C9B');
+      await areaRepo.create(name: 'Ocio', color: '#A88BD9');
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appDatabaseProvider.overrideWithValue(db),
+            todayDateProvider.overrideWithValue(today),
+            areasRemoteProvider.overrideWithValue(
+              FakeAreasRemote()..putError = const SyncNetworkException(),
+            ),
+            goalsRemoteProvider.overrideWithValue(
+              FakeGoalsRemote()..putError = const SyncNetworkException(),
+            ),
+            goalActionsRemoteProvider.overrideWithValue(
+              FakeGoalActionsRemote()..putError = const SyncNetworkException(),
+            ),
+            timeBlocksRemoteProvider.overrideWithValue(
+              FakeTimeBlocksRemote()..putError = const SyncNetworkException(),
+            ),
+            timeEntriesRemoteProvider.overrideWithValue(
+              FakeTimeEntriesRemote()..putError = const SyncNetworkException(),
+            ),
+            connectivityStreamProvider.overrideWith(
+              (ref) => const Stream.empty(),
+            ),
+          ],
+          child: MaterialApp(
+            theme: buildForgeTheme(),
+            home: Scaffold(
+              body: Consumer(
+                builder: (context, ref, _) {
+                  final summary = ref.watch(currentWeekSummaryProvider);
+                  return SingleChildScrollView(
+                    child: AreaRingsSection(areas: summary.areas),
+                  );
+                },
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AreaRingCard), findsNWidgets(5));
+      expect(tester.takeException(), isNull);
     },
   );
 }
