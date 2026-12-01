@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:lifeforge/features/areas/data/areas_remote.dart';
 import 'package:lifeforge/features/auth/domain/auth.dart';
 import 'package:lifeforge/features/day/data/time_blocks_remote.dart';
+import 'package:lifeforge/features/day/domain/block_notification_scheduler.dart';
 import 'package:lifeforge/features/goals/data/goal_actions_remote.dart';
 import 'package:lifeforge/features/goals/data/goals_remote.dart';
 import 'package:lifeforge/features/tracking/data/time_entries_remote.dart';
@@ -268,5 +269,32 @@ class FakeTimeEntriesRemote implements TimeEntriesRemote {
       timeEntries: pullResponseEntries,
       cursor: nextCursor,
     );
+  }
+}
+
+class FakeLocalNotificationClient implements LocalNotificationClient {
+  int initializeCalls = 0;
+  int cancelAllCalls = 0;
+  final Map<int, ScheduledBlockNotification> scheduled = {};
+
+  @override
+  Future<void> initialize() async {
+    initializeCalls++;
+  }
+
+  @override
+  Future<void> cancelAll() async {
+    cancelAllCalls++;
+    scheduled.clear();
+  }
+
+  @override
+  Future<void> cancel(int id) async {
+    scheduled.remove(id);
+  }
+
+  @override
+  Future<void> schedule(ScheduledBlockNotification notification) async {
+    scheduled[notification.id] = notification;
   }
 }

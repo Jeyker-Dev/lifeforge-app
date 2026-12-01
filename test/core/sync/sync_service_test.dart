@@ -8,6 +8,7 @@ import 'package:lifeforge/features/areas/data/areas_remote.dart';
 import 'package:lifeforge/features/areas/data/drift_area_repository.dart';
 import 'package:lifeforge/features/day/data/drift_time_block_repository.dart';
 import 'package:lifeforge/features/day/data/time_blocks_remote.dart';
+import 'package:lifeforge/features/day/domain/block_notification_scheduler.dart';
 import 'package:lifeforge/features/day/domain/time_block.dart';
 import 'package:lifeforge/features/goals/data/drift_goal_action_repository.dart';
 import 'package:lifeforge/features/goals/data/drift_goal_repository.dart';
@@ -1058,6 +1059,74 @@ void main() {
         expect((await entryRepo.watchAll().first).map((e) => e.id), [
           'remote-entry-1',
         ]);
+      },
+    );
+
+    test(
+      'time_blocks pull reschedules local notifications on remote create, edit, and delete (S5)',
+      () async {
+        final notifClient = FakeLocalNotificationClient();
+        final scheduler = BlockNotificationScheduler(
+          db,
+          notifClient,
+          clock: () => now,
+        );
+        final syncWithNotifs = SyncService(
+          db,
+          remote,
+          goalsRemote: goalsRemote,
+          goalActionsRemote: actionsRemote,
+          timeBlocksRemote: blocksRemote,
+          timeEntriesRemote: entriesRemote,
+          onTimeBlocksPulled: scheduler.rescheduleAll,
+        );
+
+        final tFuture = now.add(const Duration(hours: 2)).toIso8601String();
+        final tFutureEnd = now.add(const Duration(hours: 3)).toIso8601String();
+        blocksRemote.pullResponseBlocks = [
+          RemoteTimeBlock(
+            id: 'remote-block-1',
+            date: '2026-11-24',
+            startAt: tFuture,
+            endAt: tFutureEnd,
+            kind: 'protected',
+            goalId: null,
+            goalActionId: null,
+            protectedKind: 'rest',
+            title: 'Descanso remoto',
+            note: null,
+            updatedAt: now.toIso8601String(),
+            deletedAt: null,
+            serverUpdatedAt: '2026-11-24T12:05:00.000Z',
+          ),
+        ];
+
+        await syncWithNotifs.syncAll();
+        expect(notifClient.scheduled.values, hasLength(1));
+        expect(notifClient.scheduled.values.single.title, 'Descanso remoto');
+
+        // Remote soft-delete cancels the notification on pull.
+        final delAt = now.add(const Duration(minutes: 5)).toIso8601String();
+        blocksRemote.pullResponseBlocks = [
+          RemoteTimeBlock(
+            id: 'remote-block-1',
+            date: '2026-11-24',
+            startAt: tFuture,
+            endAt: tFutureEnd,
+            kind: 'protected',
+            goalId: null,
+            goalActionId: null,
+            protectedKind: 'rest',
+            title: 'Descanso remoto',
+            note: null,
+            updatedAt: delAt,
+            deletedAt: delAt,
+            serverUpdatedAt: '2026-11-24T12:10:00.000Z',
+          ),
+        ];
+
+        await syncWithNotifs.syncAll();
+        expect(notifClient.scheduled, isEmpty);
       },
     );
   });

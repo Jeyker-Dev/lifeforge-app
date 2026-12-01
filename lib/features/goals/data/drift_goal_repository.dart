@@ -14,9 +14,11 @@ class DriftGoalRepository implements GoalRepository {
     DateTime Function()? clock,
     String Function()? idGenerator,
     void Function()? onWrite,
+    Future<void> Function()? onBlocksChanged,
   }) : _clock = clock ?? _utcNow,
        _idGenerator = idGenerator ?? const Uuid().v4,
-       _onWrite = onWrite;
+       _onWrite = onWrite,
+       _onBlocksChanged = onBlocksChanged;
 
   static const entityName = 'goal';
 
@@ -24,6 +26,7 @@ class DriftGoalRepository implements GoalRepository {
   final DateTime Function() _clock;
   final String Function() _idGenerator;
   final void Function()? _onWrite;
+  final Future<void> Function()? _onBlocksChanged;
 
   static DateTime _utcNow() => DateTime.now().toUtc();
 
@@ -170,6 +173,7 @@ class DriftGoalRepository implements GoalRepository {
     final now = _nowUtc();
     final nowIso = now.toIso8601String();
     var wrote = false;
+    var cascadedBlocks = false;
     await _db.transaction(() async {
       final count =
           await (_db.update(
@@ -215,6 +219,7 @@ class DriftGoalRepository implements GoalRepository {
           if (DateTime.parse(block.startAt).toUtc().isAfter(now)) block.id,
       ];
       if (futureBlockIds.isNotEmpty) {
+        cascadedBlocks = true;
         await (_db.update(
           _db.timeBlocks,
         )..where((t) => t.id.isIn(futureBlockIds))).write(
@@ -232,6 +237,9 @@ class DriftGoalRepository implements GoalRepository {
         }
       }
     });
+    if (cascadedBlocks) {
+      await _onBlocksChanged?.call();
+    }
     if (wrote) _onWrite?.call();
   }
 

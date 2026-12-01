@@ -3,10 +3,13 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifeforge/core/db/app_database.dart';
 import 'package:lifeforge/features/day/data/drift_time_block_repository.dart';
+import 'package:lifeforge/features/day/domain/block_notification_scheduler.dart';
 import 'package:lifeforge/features/day/domain/time_block.dart';
 import 'package:lifeforge/features/goals/data/drift_goal_action_repository.dart';
 import 'package:lifeforge/features/goals/data/drift_goal_repository.dart';
 import 'package:lifeforge/features/goals/domain/goal_action.dart';
+
+import '../../fakes.dart';
 
 void main() {
   late AppDatabase db;
@@ -623,4 +626,77 @@ void main() {
       },
     );
   });
+
+  test(
+    'reschedules block notifications on create, edit, copyDay, delete, and goal cascade delete (S5)',
+    () async {
+      final client = FakeLocalNotificationClient();
+      final scheduler = BlockNotificationScheduler(
+        db,
+        client,
+        clock: () => now,
+      );
+      final notifiedBlockRepo = DriftTimeBlockRepository(
+        db,
+        clock: () => now,
+        onBlocksChanged: scheduler.rescheduleAll,
+      );
+      final notifiedGoalRepo = DriftGoalRepository(
+        db,
+        clock: () => now,
+        onBlocksChanged: scheduler.rescheduleAll,
+      );
+
+      final goal = await notifiedGoalRepo.upsert(
+        areaId: 'area-1',
+        title: 'Goal',
+        metricCurrent: 0,
+        metricTarget: 5,
+        metricUnit: 'u',
+        weeklyHoursTarget: 4,
+      );
+
+      // Create
+      final created = await notifiedBlockRepo.upsert(
+        date: day,
+        startAt: t09,
+        endAt: t10,
+        kind: TimeBlockKind.goal,
+        goalId: goal.id,
+        title: 'Bloque inicial',
+      );
+      expect(client.scheduled.values.map((n) => n.title), ['Bloque inicial']);
+      expect(client.scheduled.values.single.scheduledAt, t09);
+
+      // Edit
+      await notifiedBlockRepo.upsert(
+        id: created.id,
+        date: day,
+        startAt: t10,
+        endAt: t11,
+        kind: TimeBlockKind.goal,
+        goalId: goal.id,
+        title: 'Bloque editado',
+      );
+      expect(client.scheduled.values.map((n) => n.title), ['Bloque editado']);
+      expect(client.scheduled.values.single.scheduledAt, t10);
+
+      // Copy day
+      final nextDay = DateTime.utc(2026, 11, 29);
+      await notifiedBlockRepo.copyDay(sourceDate: day, targetDate: nextDay);
+      expect(client.scheduled.values, hasLength(2));
+
+      // Delete one block
+      await notifiedBlockRepo.delete(created.id);
+      expect(client.scheduled.values, hasLength(1));
+      expect(
+        client.scheduled.values.single.scheduledAt,
+        DateTime.utc(2026, 11, 29, 10),
+      );
+
+      // Cascade delete via goal deletion clears remaining future block
+      await notifiedGoalRepo.delete(goal.id);
+      expect(client.scheduled, isEmpty);
+    },
+  );
 }

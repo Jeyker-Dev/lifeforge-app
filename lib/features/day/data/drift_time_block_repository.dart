@@ -12,9 +12,11 @@ class DriftTimeBlockRepository implements TimeBlockRepository {
     DateTime Function()? clock,
     String Function()? idGenerator,
     void Function()? onWrite,
+    Future<void> Function()? onBlocksChanged,
   }) : _clock = clock ?? _utcNow,
        _idGenerator = idGenerator ?? const Uuid().v4,
-       _onWrite = onWrite;
+       _onWrite = onWrite,
+       _onBlocksChanged = onBlocksChanged;
 
   static const entityName = 'time_block';
 
@@ -22,6 +24,7 @@ class DriftTimeBlockRepository implements TimeBlockRepository {
   final DateTime Function() _clock;
   final String Function() _idGenerator;
   final void Function()? _onWrite;
+  final Future<void> Function()? _onBlocksChanged;
 
   static DateTime _utcNow() => DateTime.now().toUtc();
 
@@ -189,6 +192,7 @@ class DriftTimeBlockRepository implements TimeBlockRepository {
         pendingSync: true,
       );
     });
+    await _onBlocksChanged?.call();
     _onWrite?.call();
     return block;
   }
@@ -216,7 +220,10 @@ class DriftTimeBlockRepository implements TimeBlockRepository {
         );
       }
     });
-    if (wrote) _onWrite?.call();
+    if (wrote) {
+      await _onBlocksChanged?.call();
+      _onWrite?.call();
+    }
   }
 
   @override
@@ -262,7 +269,10 @@ class DriftTimeBlockRepository implements TimeBlockRepository {
       );
     });
 
-    if (created.isNotEmpty) _onWrite?.call();
+    if (created.isNotEmpty) {
+      await _onBlocksChanged?.call();
+      _onWrite?.call();
+    }
     return created;
   }
 

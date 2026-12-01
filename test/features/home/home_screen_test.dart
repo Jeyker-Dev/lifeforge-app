@@ -27,6 +27,7 @@ void main() {
     WidgetTester tester,
     AppDatabase db, {
     DateTime Function()? clock,
+    FakeLocalNotificationClient? notifications,
   }) async {
     await tester.pumpWidget(
       ProviderScope(
@@ -34,6 +35,8 @@ void main() {
           appDatabaseProvider.overrideWithValue(db),
           todayDateProvider.overrideWithValue(today),
           if (clock != null) nowUtcProvider.overrideWithValue(clock),
+          if (notifications != null)
+            localNotificationClientProvider.overrideWithValue(notifications),
           areasRemoteProvider.overrideWithValue(
             FakeAreasRemote()..putError = const SyncNetworkException(),
           ),
@@ -564,6 +567,99 @@ void main() {
       final outbox = await db.select(db.syncOutbox).get();
       expect(outbox.map((o) => (o.entity, o.entityId)), [
         ('time_entry', rows.single.id),
+      ]);
+    },
+  );
+
+  testWidgets(
+    'creating, editing, copying, and deleting blocks on Hoy reschedules notifications via provider (S5)',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final clock = DateTime(2026, 11, 30, 7, 0).toUtc();
+      final notifClient = FakeLocalNotificationClient();
+
+      final areaRepo = DriftAreaRepository(db);
+      final goalRepo = DriftGoalRepository(db);
+      final blockRepo = DriftTimeBlockRepository(db);
+
+      final salud = await areaRepo.create(name: 'Salud', color: '#E07A5F');
+      await goalRepo.upsert(
+        areaId: salud.id,
+        title: 'Correr',
+        metricCurrent: 0,
+        metricTarget: 5,
+        metricUnit: 'km',
+        weeklyHoursTarget: 3,
+      );
+      await blockRepo.upsert(
+        date: DateTime(2026, 11, 29),
+        startAt: DateTime(2026, 11, 29, 12, 0).toUtc(),
+        endAt: DateTime(2026, 11, 29, 13, 0).toUtc(),
+        kind: TimeBlockKind.protected,
+        protectedKind: ProtectedBlockKind.rest,
+        title: 'Almuerzo ayer',
+      );
+
+      await pumpHoy(tester, db, clock: () => clock, notifications: notifClient);
+
+      // Create block (default 09:00–10:00 > 07:00 clock).
+      await tester.tap(find.byTooltip('Nuevo bloque'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('block-goal-dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Correr').last);
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('block-title-field')),
+        'Trote matutino',
+      );
+      await tester.ensureVisible(find.text('Guardar bloque'));
+      await tester.tap(find.text('Guardar bloque'));
+      await tester.pumpAndSettle();
+
+      expect(notifClient.scheduled.values.map((n) => n.title), [
+        'Trote matutino',
+      ]);
+      expect(
+        notifClient.scheduled.values.single.scheduledAt,
+        DateTime(2026, 11, 30, 9, 0).toUtc(),
+      );
+
+      // Edit block title.
+      await tester.tap(find.text('Trote matutino'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('block-title-field')),
+        'Trote largo',
+      );
+      await tester.ensureVisible(find.text('Guardar cambios'));
+      await tester.tap(find.text('Guardar cambios'));
+      await tester.pumpAndSettle();
+
+      expect(notifClient.scheduled.values.map((n) => n.title), ['Trote largo']);
+
+      // Copy yesterday's block onto today (12:00–13:00).
+      await tester.tap(find.text('Copiar día').first);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+
+      expect(notifClient.scheduled.values.map((n) => n.title).toSet(), {
+        'Trote largo',
+        'Almuerzo ayer',
+      });
+
+      // Delete Trote largo -> only Almuerzo ayer remains scheduled.
+      await tester.tap(find.byTooltip('Opciones de Trote largo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Eliminar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Eliminar'));
+      await tester.pumpAndSettle();
+
+      expect(notifClient.scheduled.values.map((n) => n.title), [
+        'Almuerzo ayer',
       ]);
     },
   );

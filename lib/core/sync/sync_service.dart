@@ -29,11 +29,13 @@ class SyncService {
     TimeBlocksRemote? timeBlocksRemote,
     TimeEntriesRemote? timeEntriesRemote,
     AreaRepository? areaRepository,
+    Future<void> Function()? onTimeBlocksPulled,
   }) : _goalsRemote = goalsRemote,
        _goalActionsRemote = goalActionsRemote,
        _timeBlocksRemote = timeBlocksRemote,
        _timeEntriesRemote = timeEntriesRemote,
-       _areaRepository = areaRepository ?? DriftAreaRepository(_db);
+       _areaRepository = areaRepository ?? DriftAreaRepository(_db),
+       _onTimeBlocksPulled = onTimeBlocksPulled;
 
   static const _areaEntity = DriftAreaRepository.entityName;
   static const _goalEntity = DriftGoalRepository.entityName;
@@ -48,6 +50,7 @@ class SyncService {
   final TimeBlocksRemote? _timeBlocksRemote;
   final TimeEntriesRemote? _timeEntriesRemote;
   final AreaRepository _areaRepository;
+  final Future<void> Function()? _onTimeBlocksPulled;
   Future<void>? _inFlight;
 
   /// Pushes queued local changes and pulls remote changes in order:
@@ -275,10 +278,11 @@ class SyncService {
     );
   }
 
-  Future<_PullOutcome> _pullTimeBlocks() {
+  Future<_PullOutcome> _pullTimeBlocks() async {
     final remote = _timeBlocksRemote;
-    if (remote == null) return Future.value(_PullOutcome.succeeded);
-    return _pullEntity<RemoteTimeBlock>(
+    if (remote == null) return _PullOutcome.succeeded;
+    var pulledChanges = false;
+    final outcome = await _pullEntity<RemoteTimeBlock>(
       entity: _timeBlockEntity,
       pullRemote: (since) async {
         final response = await remote.pullTimeBlocks(since: since);
@@ -292,8 +296,15 @@ class SyncService {
         )..where((t) => t.id.equals(id))).getSingleOrNull();
         return row?.updatedAt;
       },
-      upsertRemote: _upsertRemoteTimeBlock,
+      upsertRemote: (item) {
+        pulledChanges = true;
+        return _upsertRemoteTimeBlock(item);
+      },
     );
+    if (pulledChanges) {
+      await _onTimeBlocksPulled?.call();
+    }
+    return outcome;
   }
 
   Future<_PullOutcome> _pullTimeEntries() async {

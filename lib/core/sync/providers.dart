@@ -10,7 +10,9 @@ import '../../features/areas/domain/area_repository.dart';
 import '../../features/auth/domain/auth.dart';
 import '../../features/auth/presentation/auth_controller.dart';
 import '../../features/day/data/drift_time_block_repository.dart';
+import '../../features/day/data/flutter_local_notification_client.dart';
 import '../../features/day/data/time_blocks_remote.dart';
+import '../../features/day/domain/block_notification_scheduler.dart';
 import '../../features/day/domain/time_block.dart';
 import '../../features/day/domain/time_block_repository.dart';
 import '../../features/goals/data/drift_goal_action_repository.dart';
@@ -52,6 +54,18 @@ final timeEntriesRemoteProvider = Provider<TimeEntriesRemote>(
   (ref) => HttpTimeEntriesRemote(ref.watch(apiClientProvider)),
 );
 
+final localNotificationClientProvider = Provider<LocalNotificationClient>(
+  (ref) => FlutterLocalNotificationClient(),
+);
+
+final blockNotificationSchedulerProvider = Provider<BlockNotificationScheduler>(
+  (ref) => BlockNotificationScheduler(
+    ref.watch(appDatabaseProvider),
+    ref.watch(localNotificationClientProvider),
+    clock: ref.watch(nowUtcProvider),
+  ),
+);
+
 final syncServiceProvider = Provider<SyncService>(
   (ref) => SyncService(
     ref.watch(appDatabaseProvider),
@@ -60,6 +74,8 @@ final syncServiceProvider = Provider<SyncService>(
     goalActionsRemote: ref.watch(goalActionsRemoteProvider),
     timeBlocksRemote: ref.watch(timeBlocksRemoteProvider),
     timeEntriesRemote: ref.watch(timeEntriesRemoteProvider),
+    onTimeBlocksPulled: () =>
+        ref.read(blockNotificationSchedulerProvider).rescheduleAll(),
   ),
 );
 
@@ -72,7 +88,12 @@ final areaRepositoryProvider = Provider<AreaRepository>((ref) {
 final goalRepositoryProvider = Provider<GoalRepository>((ref) {
   final db = ref.watch(appDatabaseProvider);
   final sync = ref.watch(syncServiceProvider);
-  return DriftGoalRepository(db, onWrite: () => unawaited(sync.syncAll()));
+  final scheduler = ref.watch(blockNotificationSchedulerProvider);
+  return DriftGoalRepository(
+    db,
+    onWrite: () => unawaited(sync.syncAll()),
+    onBlocksChanged: scheduler.rescheduleAll,
+  );
 });
 
 final goalActionRepositoryProvider = Provider<GoalActionRepository>((ref) {
@@ -87,7 +108,12 @@ final goalActionRepositoryProvider = Provider<GoalActionRepository>((ref) {
 final timeBlockRepositoryProvider = Provider<TimeBlockRepository>((ref) {
   final db = ref.watch(appDatabaseProvider);
   final sync = ref.watch(syncServiceProvider);
-  return DriftTimeBlockRepository(db, onWrite: () => unawaited(sync.syncAll()));
+  final scheduler = ref.watch(blockNotificationSchedulerProvider);
+  return DriftTimeBlockRepository(
+    db,
+    onWrite: () => unawaited(sync.syncAll()),
+    onBlocksChanged: scheduler.rescheduleAll,
+  );
 });
 
 final timeEntryRepositoryProvider = Provider<TimeEntryRepository>((ref) {
@@ -166,6 +192,7 @@ final syncTriggerProvider = Provider<void>((ref) {
   final auth = ref.watch(authControllerProvider).value;
   if (auth != AuthStatus.signedIn) return;
 
+  unawaited(ref.read(blockNotificationSchedulerProvider).rescheduleAll());
   final sync = ref.watch(syncServiceProvider);
   unawaited(sync.syncAll());
 
