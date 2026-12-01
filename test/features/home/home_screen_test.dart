@@ -14,18 +14,26 @@ import 'package:lifeforge/features/goals/data/drift_goal_action_repository.dart'
 import 'package:lifeforge/features/goals/data/drift_goal_repository.dart';
 import 'package:lifeforge/features/goals/domain/goal_action.dart';
 import 'package:lifeforge/features/home/presentation/home_screen.dart';
+import 'package:lifeforge/features/tracking/data/drift_running_timer_repository.dart';
+import 'package:lifeforge/features/tracking/data/drift_time_entry_repository.dart';
+import 'package:lifeforge/features/tracking/presentation/time_entry_card.dart';
 
 import '../../fakes.dart';
 
 void main() {
   final today = DateTime(2026, 11, 30);
 
-  Future<void> pumpHoy(WidgetTester tester, AppDatabase db) async {
+  Future<void> pumpHoy(
+    WidgetTester tester,
+    AppDatabase db, {
+    DateTime Function()? clock,
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           appDatabaseProvider.overrideWithValue(db),
           todayDateProvider.overrideWithValue(today),
+          if (clock != null) nowUtcProvider.overrideWithValue(clock),
           areasRemoteProvider.overrideWithValue(
             FakeAreasRemote()..putError = const SyncNetworkException(),
           ),
@@ -37,6 +45,9 @@ void main() {
           ),
           timeBlocksRemoteProvider.overrideWithValue(
             FakeTimeBlocksRemote()..putError = const SyncNetworkException(),
+          ),
+          timeEntriesRemoteProvider.overrideWithValue(
+            FakeTimeEntriesRemote()..putError = const SyncNetworkException(),
           ),
           connectivityStreamProvider.overrideWith(
             (ref) => const Stream.empty(),
@@ -329,6 +340,231 @@ void main() {
         find.text('El día elegido no tiene bloques para copiar.'),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'Empezar starts local timer with no outbox, Terminar creates entry and updates Forjaste hoy (S3)',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      var clock = DateTime(2026, 11, 30, 9, 0).toUtc();
+
+      final areaRepo = DriftAreaRepository(db);
+      final goalRepo = DriftGoalRepository(db);
+      final blockRepo = DriftTimeBlockRepository(db);
+      final timerRepo = DriftRunningTimerRepository(db, clock: () => clock);
+      final entryRepo = DriftTimeEntryRepository(db);
+
+      final carrera = await areaRepo.create(name: 'Carrera', color: '#D4A373');
+      final goal = await goalRepo.upsert(
+        areaId: carrera.id,
+        title: 'Conseguir trabajo',
+        metricCurrent: 0,
+        metricTarget: 5,
+        metricUnit: 'entrevistas',
+        weeklyHoursTarget: 6,
+      );
+      final block = await blockRepo.upsert(
+        date: today,
+        startAt: DateTime(2026, 11, 30, 9, 0).toUtc(),
+        endAt: DateTime(2026, 11, 30, 10, 0).toUtc(),
+        kind: TimeBlockKind.goal,
+        goalId: goal.id,
+        title: 'Aplicar a ofertas',
+      );
+      await db.delete(db.syncOutbox).go();
+
+      await pumpHoy(tester, db, clock: () => clock);
+
+      expect(find.text('Forjaste 0 h 0 min hoy'), findsOneWidget);
+      expect(find.text('Empezar'), findsOneWidget);
+
+      await tester.tap(find.text('Empezar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('EN CURSO'), findsOneWidget);
+      expect(find.text('Terminar'), findsOneWidget);
+      expect(await timerRepo.getActive(), isNotNull);
+      expect(await db.select(db.syncOutbox).get(), isEmpty);
+      expect(await entryRepo.watchAll().first, isEmpty);
+
+      // Advance 45 minutes and tap Terminar.
+      clock = clock.add(const Duration(minutes: 45));
+      await tester.tap(find.text('Terminar'));
+      await tester.pumpAndSettle();
+
+      expect(await timerRepo.getActive(), isNull);
+      expect(find.text('EN CURSO'), findsNothing);
+      expect(find.text('Forjaste 0 h 45 min hoy'), findsOneWidget);
+
+      final entries = await entryRepo.watchAll().first;
+      expect(entries, hasLength(1));
+      expect(entries.single.goalId, goal.id);
+      expect(entries.single.blockId, block.id);
+      expect(
+        entries.single.endedAt.difference(entries.single.startedAt),
+        const Duration(minutes: 45),
+      );
+      final outbox = await db.select(db.syncOutbox).get();
+      expect(outbox.map((o) => (o.entity, o.entityId)), [
+        ('time_entry', entries.single.id),
+      ]);
+    },
+  );
+
+  testWidgets(
+    'restores pre-existing Drift running timer after restart without block and finishes it (S3)',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final started = DateTime(2026, 11, 30, 10, 0).toUtc();
+      var clock = started.add(const Duration(minutes: 30));
+
+      final timerRepo = DriftRunningTimerRepository(db, clock: () => started);
+      final entryRepo = DriftTimeEntryRepository(db);
+      await timerRepo.start();
+
+      await pumpHoy(tester, db, clock: () => clock);
+
+      expect(find.text('EN CURSO'), findsOneWidget);
+      expect(find.text('Tiempo libre'), findsOneWidget);
+      expect(find.text('Terminar'), findsOneWidget);
+
+      await tester.tap(find.text('Terminar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Forjaste 0 h 30 min hoy'), findsOneWidget);
+      final entries = await entryRepo.watchAll().first;
+      expect(entries, hasLength(1));
+      expect(entries.single.blockId, isNull);
+      expect(entries.single.goalId, isNull);
+    },
+  );
+
+  testWidgets(
+    'offers end-time adjustment when exceeding planned block or >= 3h unblocked (S4)',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      var clock = DateTime(2026, 11, 30, 9, 0).toUtc();
+
+      final areaRepo = DriftAreaRepository(db);
+      final goalRepo = DriftGoalRepository(db);
+      final blockRepo = DriftTimeBlockRepository(db);
+      final timerRepo = DriftRunningTimerRepository(db, clock: () => clock);
+      final entryRepo = DriftTimeEntryRepository(db);
+
+      final salud = await areaRepo.create(name: 'Salud', color: '#E07A5F');
+      final goal = await goalRepo.upsert(
+        areaId: salud.id,
+        title: 'Entrenar',
+        metricCurrent: 0,
+        metricTarget: 5,
+        metricUnit: 'sesiones',
+        weeklyHoursTarget: 5,
+      );
+      final block = await blockRepo.upsert(
+        date: today,
+        startAt: DateTime(2026, 11, 30, 9, 0).toUtc(),
+        endAt: DateTime(2026, 11, 30, 10, 0).toUtc(),
+        kind: TimeBlockKind.goal,
+        goalId: goal.id,
+        title: 'Gimnasio',
+      );
+      await timerRepo.start(goalId: goal.id, blockId: block.id);
+
+      // Elapsed = 1h 30m > 1h planned block.
+      clock = DateTime(2026, 11, 30, 10, 30).toUtc();
+      await pumpHoy(tester, db, clock: () => clock);
+
+      await tester.tap(find.text('Terminar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ajustar hora de fin'), findsOneWidget);
+
+      // Cancelling keeps timer running and creates no entry.
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(await timerRepo.getActive(), isNotNull);
+      expect(await entryRepo.watchAll().first, isEmpty);
+
+      // Re-tap Terminar, choose planned block end (10:00), and save.
+      await tester.tap(find.text('Terminar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Fin del bloque (10:00)'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Guardar entrada'));
+      await tester.pumpAndSettle();
+
+      expect(await timerRepo.getActive(), isNull);
+      expect(find.text('Forjaste 1 h 0 min hoy'), findsOneWidget);
+      final blockEntry = (await entryRepo.watchAll().first).single;
+      expect(blockEntry.endedAt, block.endAt);
+
+      // Now test >= 3h unblocked timer via Registrar tiempo FAB.
+      clock = DateTime(2026, 11, 30, 11, 0).toUtc();
+      await tester.tap(find.text('Registrar tiempo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Iniciar cronómetro'));
+      await tester.pumpAndSettle();
+
+      clock = DateTime(2026, 11, 30, 14, 15).toUtc(); // 3h 15m
+      await tester.tap(find.text('Terminar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ajustar hora de fin'), findsOneWidget);
+      await tester.tap(find.text('Guardar entrada'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Forjaste 4 h 15 min hoy'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Registrar tiempo logs manual entry without block and deletes entry logically without edit (S3, S4)',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final entryRepo = DriftTimeEntryRepository(db);
+
+      await pumpHoy(tester, db);
+
+      await tester.tap(find.text('Registrar tiempo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Entrada manual'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Guardar registro'));
+      await tester.tap(find.text('Guardar registro'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Forjaste 1 h 0 min hoy'), findsOneWidget);
+      expect(find.byType(TimeEntryCard), findsOneWidget);
+
+      // No edit button on TimeEntryCard (S4 immutability).
+      expect(
+        find.descendant(
+          of: find.byType(TimeEntryCard),
+          matching: find.byIcon(Icons.edit_outlined),
+        ),
+        findsNothing,
+      );
+
+      await db.delete(db.syncOutbox).go();
+      await tester.scrollUntilVisible(find.byTooltip('Eliminar registro'), 200);
+      await tester.tap(find.byTooltip('Eliminar registro'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Eliminar'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Forjaste 0 h 0 min hoy'), findsOneWidget);
+      expect(await entryRepo.watchAll().first, isEmpty);
+      final rows = await db.select(db.timeEntries).get();
+      expect(rows.single.deletedAt, isNotNull);
+      final outbox = await db.select(db.syncOutbox).get();
+      expect(outbox.map((o) => (o.entity, o.entityId)), [
+        ('time_entry', rows.single.id),
+      ]);
     },
   );
 }

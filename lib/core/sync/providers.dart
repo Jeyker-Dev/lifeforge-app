@@ -93,7 +93,12 @@ final timeBlockRepositoryProvider = Provider<TimeBlockRepository>((ref) {
 final timeEntryRepositoryProvider = Provider<TimeEntryRepository>((ref) {
   final db = ref.watch(appDatabaseProvider);
   final sync = ref.watch(syncServiceProvider);
-  return DriftTimeEntryRepository(db, onWrite: () => unawaited(sync.syncAll()));
+  final now = ref.watch(nowUtcProvider);
+  return DriftTimeEntryRepository(
+    db,
+    clock: now,
+    onWrite: () => unawaited(sync.syncAll()),
+  );
 });
 
 final runningTimerRepositoryProvider = Provider<RunningTimerRepository>((ref) {
@@ -130,6 +135,15 @@ final todayDateProvider = Provider<DateTime>((ref) {
 final timeEntriesStreamProvider = StreamProvider<List<TimeEntry>>(
   (ref) => ref.watch(timeEntryRepositoryProvider).watchAll(),
 );
+
+final timeEntriesByDateStreamProvider =
+    StreamProvider.family<List<TimeEntry>, DateTime>((ref, date) {
+      final dayStart = DateTime(date.year, date.month, date.day).toUtc();
+      final dayEnd = DateTime(date.year, date.month, date.day + 1).toUtc();
+      return ref
+          .watch(timeEntryRepositoryProvider)
+          .watchRange(dayStart, dayEnd);
+    });
 
 final activeTimerStreamProvider = StreamProvider<RunningTimer?>(
   (ref) => ref.watch(runningTimerRepositoryProvider).watchActive(),

@@ -34,6 +34,9 @@ void main() {
     final blocksRemote = FakeTimeBlocksRemote()
       ..putError = const SyncNetworkException()
       ..pullError = const SyncNetworkException();
+    final entriesRemote = FakeTimeEntriesRemote()
+      ..putError = const SyncNetworkException()
+      ..pullError = const SyncNetworkException();
 
     await tester.pumpWidget(
       ProviderScope(
@@ -45,6 +48,7 @@ void main() {
           goalsRemoteProvider.overrideWithValue(goalsRemote),
           goalActionsRemoteProvider.overrideWithValue(actionsRemote),
           timeBlocksRemoteProvider.overrideWithValue(blocksRemote),
+          timeEntriesRemoteProvider.overrideWithValue(entriesRemote),
           connectivityStreamProvider.overrideWith(
             (ref) => const Stream.empty(),
           ),

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../../app/theme.dart';
 import '../../areas/domain/area.dart';
 import '../../goals/domain/goal.dart';
+import '../../tracking/presentation/tracking_formatting.dart';
 import '../domain/time_block.dart';
 import 'day_formatting.dart';
 
@@ -18,6 +19,11 @@ class DayTimelineItem extends StatelessWidget {
     required this.isLast,
     required this.onEdit,
     required this.onDelete,
+    this.isRunning = false,
+    this.canStartTimer = false,
+    this.elapsed,
+    this.onStartTimer,
+    this.onStopTimer,
   });
 
   final TimeBlock block;
@@ -26,6 +32,11 @@ class DayTimelineItem extends StatelessWidget {
   final bool isLast;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
+  final bool isRunning;
+  final bool canStartTimer;
+  final Duration? elapsed;
+  final VoidCallback? onStartTimer;
+  final VoidCallback? onStopTimer;
 
   Color get _accentColor {
     if (block.kind == TimeBlockKind.protected) {
@@ -79,7 +90,12 @@ class DayTimelineItem extends StatelessWidget {
                     decoration: BoxDecoration(
                       color: ForgeColors.surface,
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: ForgeColors.outlineControl),
+                      border: Border.all(
+                        color: isRunning
+                            ? ForgeColors.primary
+                            : ForgeColors.outlineControl,
+                        width: isRunning ? 1.5 : 1,
+                      ),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -100,6 +116,27 @@ class DayTimelineItem extends StatelessWidget {
                                 ),
                               ),
                             ),
+                            if (isRunning) ...[
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 3,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: ForgeColors.primary,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: const Text(
+                                  'EN CURSO',
+                                  style: TextStyle(
+                                    color: ForgeColors.onPrimary,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
                             _KindBadge(label: badgeLabel, color: accent),
                             PopupMenuButton<_BlockMenuAction>(
                               tooltip: 'Opciones de ${block.title}',
@@ -188,12 +225,23 @@ class DayTimelineItem extends StatelessWidget {
                         Row(
                           children: [
                             Text(
-                              formatBlockDuration(block.startAt, block.endAt),
-                              style: const TextStyle(
-                                color: ForgeColors.onSurfaceMuted,
+                              isRunning && elapsed != null
+                                  ? '${formatElapsedStopwatch(elapsed!)} / ${formatBlockDuration(block.startAt, block.endAt)}'
+                                  : formatBlockDuration(
+                                      block.startAt,
+                                      block.endAt,
+                                    ),
+                              style: TextStyle(
+                                color: isRunning
+                                    ? ForgeColors.primary
+                                    : ForgeColors.onSurfaceMuted,
                                 fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                fontFeatures: [FontFeature.tabularFigures()],
+                                fontWeight: isRunning
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
                               ),
                             ),
                             if (block.pendingSync) ...[
@@ -206,6 +254,34 @@ class DayTimelineItem extends StatelessWidget {
                                 ),
                               ),
                             ],
+                            const Spacer(),
+                            if (isRunning && onStopTimer != null)
+                              FilledButton.icon(
+                                style: FilledButton.styleFrom(
+                                  minimumSize: const Size(0, 36),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                  ),
+                                ),
+                                onPressed: onStopTimer,
+                                icon: const Icon(
+                                  Icons.stop_circle_outlined,
+                                  size: 16,
+                                ),
+                                label: const Text('Terminar'),
+                              )
+                            else if (canStartTimer && onStartTimer != null)
+                              OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 36),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                ),
+                                onPressed: onStartTimer,
+                                icon: const Icon(Icons.play_arrow, size: 16),
+                                label: const Text('Empezar'),
+                              ),
                           ],
                         ),
                       ],
