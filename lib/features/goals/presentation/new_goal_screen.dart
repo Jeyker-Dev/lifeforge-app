@@ -33,6 +33,11 @@ class _NewGoalScreenState extends ConsumerState<NewGoalScreen> {
 
   bool get _isEditing => widget.goal != null;
 
+  bool get _hasAnyMetricInput =>
+      _currentController.text.trim().isNotEmpty ||
+      _targetController.text.trim().isNotEmpty ||
+      _unitController.text.trim().isNotEmpty;
+
   @override
   void initState() {
     super.initState();
@@ -43,7 +48,7 @@ class _NewGoalScreenState extends ConsumerState<NewGoalScreen> {
     _whyController = TextEditingController(text: goal?.why ?? '');
     _currentController = TextEditingController(
       text: goal?.metricCurrent == null
-          ? '0'
+          ? ''
           : formatMetricNumber(goal!.metricCurrent!),
     );
     _targetController = TextEditingController(
@@ -91,6 +96,7 @@ class _NewGoalScreenState extends ConsumerState<NewGoalScreen> {
     setState(() => _saving = true);
     try {
       final why = _whyController.text.trim();
+      final hasMetric = _hasAnyMetricInput;
       await ref
           .read(goalRepositoryProvider)
           .upsert(
@@ -99,9 +105,13 @@ class _NewGoalScreenState extends ConsumerState<NewGoalScreen> {
             title: _titleController.text.trim(),
             why: why.isEmpty ? null : why,
             targetDate: _targetDate,
-            metricCurrent: parseGoalNumber(_currentController.text) ?? 0,
-            metricTarget: parseGoalNumber(_targetController.text)!,
-            metricUnit: _unitController.text.trim(),
+            metricCurrent: hasMetric
+                ? (parseGoalNumber(_currentController.text) ?? 0)
+                : null,
+            metricTarget: hasMetric
+                ? parseGoalNumber(_targetController.text)!
+                : null,
+            metricUnit: hasMetric ? _unitController.text.trim() : null,
             weeklyHoursTarget: parseGoalNumber(_hoursController.text)!,
             status: widget.goal?.status ?? GoalStatus.active,
           );
@@ -186,6 +196,15 @@ class _NewGoalScreenState extends ConsumerState<NewGoalScreen> {
                 onClear: () => setState(() => _targetDate = null),
               ),
               const SizedBox(height: 16),
+              const Text(
+                'Métrica de avance (opcional)',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: ForgeColors.onSurfaceMuted,
+                ),
+              ),
+              const SizedBox(height: 8),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -198,9 +217,12 @@ class _NewGoalScreenState extends ConsumerState<NewGoalScreen> {
                       textInputAction: TextInputAction.next,
                       decoration: const InputDecoration(
                         labelText: 'Avance actual',
+                        hintText: '0',
                       ),
                       validator: (value) {
-                        final parsed = parseGoalNumber(value ?? '');
+                        final trimmed = (value ?? '').trim();
+                        if (trimmed.isEmpty) return null;
+                        final parsed = parseGoalNumber(trimmed);
                         if (parsed == null || parsed < 0) {
                           return 'Ingresa 0 o mayor.';
                         }
@@ -221,6 +243,7 @@ class _NewGoalScreenState extends ConsumerState<NewGoalScreen> {
                         hintText: 'Ej. 10',
                       ),
                       validator: (value) {
+                        if (!_hasAnyMetricInput) return null;
                         final parsed = parseGoalNumber(value ?? '');
                         if (parsed == null || parsed <= 0) {
                           return 'Debe ser mayor que 0.';
@@ -239,9 +262,17 @@ class _NewGoalScreenState extends ConsumerState<NewGoalScreen> {
                   labelText: 'Unidad',
                   hintText: 'Ej. entrevistas, km, páginas',
                 ),
-                validator: (value) => value == null || value.trim().isEmpty
-                    ? 'Ingresa una unidad.'
-                    : null,
+                validator: (value) {
+                  if (!_hasAnyMetricInput) return null;
+                  final trimmed = (value ?? '').trim();
+                  if (trimmed.isEmpty) {
+                    return 'Ingresa una unidad.';
+                  }
+                  if (trimmed.length > 60) {
+                    return 'Máximo 60 caracteres.';
+                  }
+                  return null;
+                },
               ),
               const SizedBox(height: 16),
               TextFormField(

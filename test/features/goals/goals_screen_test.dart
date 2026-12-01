@@ -209,8 +209,8 @@ void main() {
 
       expect(find.text('Elige un área.'), findsOneWidget);
       expect(find.text('Ingresa un título.'), findsOneWidget);
-      expect(find.text('Debe ser mayor que 0.'), findsOneWidget);
-      expect(find.text('Ingresa una unidad.'), findsOneWidget);
+      expect(find.text('Debe ser mayor que 0.'), findsNothing);
+      expect(find.text('Ingresa una unidad.'), findsNothing);
       expect(find.text('Ingresa las horas semanales.'), findsOneWidget);
 
       // Select area, enter valid values, and test target <= 0 & negative hours first.
@@ -356,6 +356,129 @@ void main() {
       expect(find.text('15 de 12 libros'), findsOneWidget);
       expect(find.text('100%'), findsOneWidget);
       expect(find.text('30 min por semana'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Nueva meta form marks metric as optional and saves a goal with no metric',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final areaRepo = DriftAreaRepository(db);
+      final goalRepo = DriftGoalRepository(db);
+      await areaRepo.create(name: 'Carrera', color: '#D4A373');
+
+      await pumpGoals(tester, db);
+
+      await tester.tap(find.text('Nueva meta'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Métrica de avance (opcional)'), findsOneWidget);
+
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Carrera').last);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Título'),
+        'Conseguir un segundo trabajo',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Horas por semana'),
+        '6',
+      );
+
+      final saveButton = find.widgetWithText(FilledButton, 'Guardar meta');
+      await tester.ensureVisible(saveButton);
+      await tester.tap(saveButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Conseguir un segundo trabajo'), findsOneWidget);
+      expect(find.text('6 h por semana'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+
+      final saved = (await goalRepo.watchAll().first).single;
+      expect(saved.metricCurrent, isNull);
+      expect(saved.metricTarget, isNull);
+      expect(saved.metricUnit, isNull);
+      expect(saved.hasMetric, isFalse);
+
+      final outbox = await db.select(db.syncOutbox).get();
+      expect(outbox.any((e) => e.entity == 'goal'), isTrue);
+    },
+  );
+
+  testWidgets(
+    'Nueva meta form rejects partial metric input with validation errors and does not save',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final areaRepo = DriftAreaRepository(db);
+      final goalRepo = DriftGoalRepository(db);
+      await areaRepo.create(name: 'Carrera', color: '#D4A373');
+
+      await pumpGoals(tester, db);
+
+      await tester.tap(find.text('Nueva meta'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Carrera').last);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Título'),
+        'Meta parcial',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Horas por semana'),
+        '4',
+      );
+
+      // 1) Target without unit.
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Objetivo numérico'),
+        '10',
+      );
+      final saveButton = find.widgetWithText(FilledButton, 'Guardar meta');
+      await tester.ensureVisible(saveButton);
+      await tester.tap(saveButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Ingresa una unidad.'), findsOneWidget);
+      expect(await goalRepo.watchAll().first, isEmpty);
+
+      // 2) Unit without target.
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Objetivo numérico'),
+        '',
+      );
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Unidad'),
+        'entrevistas',
+      );
+      await tester.ensureVisible(saveButton);
+      await tester.tap(saveButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Debe ser mayor que 0.'), findsOneWidget);
+      expect(await goalRepo.watchAll().first, isEmpty);
+
+      // 3) Current without target and unit.
+      await tester.enterText(find.widgetWithText(TextFormField, 'Unidad'), '');
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Avance actual'),
+        '2',
+      );
+      await tester.ensureVisible(saveButton);
+      await tester.tap(saveButton);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Debe ser mayor que 0.'), findsOneWidget);
+      expect(find.text('Ingresa una unidad.'), findsOneWidget);
+      expect(await goalRepo.watchAll().first, isEmpty);
     },
   );
 
