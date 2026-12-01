@@ -530,9 +530,9 @@ class $GoalsTable extends Goals with TableInfo<$GoalsTable, GoalRow> {
   late final GeneratedColumn<double> metricCurrent = GeneratedColumn<double>(
     'metric_current',
     aliasedName,
-    false,
+    true,
     type: DriftSqlType.double,
-    requiredDuringInsert: true,
+    requiredDuringInsert: false,
   );
   static const VerificationMeta _metricTargetMeta = const VerificationMeta(
     'metricTarget',
@@ -541,9 +541,9 @@ class $GoalsTable extends Goals with TableInfo<$GoalsTable, GoalRow> {
   late final GeneratedColumn<double> metricTarget = GeneratedColumn<double>(
     'metric_target',
     aliasedName,
-    false,
+    true,
     type: DriftSqlType.double,
-    requiredDuringInsert: true,
+    requiredDuringInsert: false,
   );
   static const VerificationMeta _metricUnitMeta = const VerificationMeta(
     'metricUnit',
@@ -552,9 +552,9 @@ class $GoalsTable extends Goals with TableInfo<$GoalsTable, GoalRow> {
   late final GeneratedColumn<String> metricUnit = GeneratedColumn<String>(
     'metric_unit',
     aliasedName,
-    false,
+    true,
     type: DriftSqlType.string,
-    requiredDuringInsert: true,
+    requiredDuringInsert: false,
   );
   static const VerificationMeta _weeklyHoursTargetMeta = const VerificationMeta(
     'weeklyHoursTarget',
@@ -679,8 +679,6 @@ class $GoalsTable extends Goals with TableInfo<$GoalsTable, GoalRow> {
           _metricCurrentMeta,
         ),
       );
-    } else if (isInserting) {
-      context.missing(_metricCurrentMeta);
     }
     if (data.containsKey('metric_target')) {
       context.handle(
@@ -690,16 +688,12 @@ class $GoalsTable extends Goals with TableInfo<$GoalsTable, GoalRow> {
           _metricTargetMeta,
         ),
       );
-    } else if (isInserting) {
-      context.missing(_metricTargetMeta);
     }
     if (data.containsKey('metric_unit')) {
       context.handle(
         _metricUnitMeta,
         metricUnit.isAcceptableOrUnknown(data['metric_unit']!, _metricUnitMeta),
       );
-    } else if (isInserting) {
-      context.missing(_metricUnitMeta);
     }
     if (data.containsKey('weekly_hours_target')) {
       context.handle(
@@ -775,15 +769,15 @@ class $GoalsTable extends Goals with TableInfo<$GoalsTable, GoalRow> {
       metricCurrent: attachedDatabase.typeMapping.read(
         DriftSqlType.double,
         data['${effectivePrefix}metric_current'],
-      )!,
+      ),
       metricTarget: attachedDatabase.typeMapping.read(
         DriftSqlType.double,
         data['${effectivePrefix}metric_target'],
-      )!,
+      ),
       metricUnit: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}metric_unit'],
-      )!,
+      ),
       weeklyHoursTarget: attachedDatabase.typeMapping.read(
         DriftSqlType.double,
         data['${effectivePrefix}weekly_hours_target'],
@@ -819,9 +813,9 @@ class GoalRow extends DataClass implements Insertable<GoalRow> {
   final String title;
   final String? why;
   final String? targetDate;
-  final double metricCurrent;
-  final double metricTarget;
-  final String metricUnit;
+  final double? metricCurrent;
+  final double? metricTarget;
+  final String? metricUnit;
   final double weeklyHoursTarget;
   final String status;
   final String updatedAt;
@@ -833,9 +827,9 @@ class GoalRow extends DataClass implements Insertable<GoalRow> {
     required this.title,
     this.why,
     this.targetDate,
-    required this.metricCurrent,
-    required this.metricTarget,
-    required this.metricUnit,
+    this.metricCurrent,
+    this.metricTarget,
+    this.metricUnit,
     required this.weeklyHoursTarget,
     required this.status,
     required this.updatedAt,
@@ -854,9 +848,15 @@ class GoalRow extends DataClass implements Insertable<GoalRow> {
     if (!nullToAbsent || targetDate != null) {
       map['target_date'] = Variable<String>(targetDate);
     }
-    map['metric_current'] = Variable<double>(metricCurrent);
-    map['metric_target'] = Variable<double>(metricTarget);
-    map['metric_unit'] = Variable<String>(metricUnit);
+    if (!nullToAbsent || metricCurrent != null) {
+      map['metric_current'] = Variable<double>(metricCurrent);
+    }
+    if (!nullToAbsent || metricTarget != null) {
+      map['metric_target'] = Variable<double>(metricTarget);
+    }
+    if (!nullToAbsent || metricUnit != null) {
+      map['metric_unit'] = Variable<String>(metricUnit);
+    }
     map['weekly_hours_target'] = Variable<double>(weeklyHoursTarget);
     map['status'] = Variable<String>(status);
     map['updated_at'] = Variable<String>(updatedAt);
@@ -878,9 +878,15 @@ class GoalRow extends DataClass implements Insertable<GoalRow> {
       targetDate: targetDate == null && nullToAbsent
           ? const Value.absent()
           : Value(targetDate),
-      metricCurrent: Value(metricCurrent),
-      metricTarget: Value(metricTarget),
-      metricUnit: Value(metricUnit),
+      metricCurrent: metricCurrent == null && nullToAbsent
+          ? const Value.absent()
+          : Value(metricCurrent),
+      metricTarget: metricTarget == null && nullToAbsent
+          ? const Value.absent()
+          : Value(metricTarget),
+      metricUnit: metricUnit == null && nullToAbsent
+          ? const Value.absent()
+          : Value(metricUnit),
       weeklyHoursTarget: Value(weeklyHoursTarget),
       status: Value(status),
       updatedAt: Value(updatedAt),
@@ -904,9 +910,9 @@ class GoalRow extends DataClass implements Insertable<GoalRow> {
       title: serializer.fromJson<String>(json['title']),
       why: serializer.fromJson<String?>(json['why']),
       targetDate: serializer.fromJson<String?>(json['targetDate']),
-      metricCurrent: serializer.fromJson<double>(json['metricCurrent']),
-      metricTarget: serializer.fromJson<double>(json['metricTarget']),
-      metricUnit: serializer.fromJson<String>(json['metricUnit']),
+      metricCurrent: serializer.fromJson<double?>(json['metricCurrent']),
+      metricTarget: serializer.fromJson<double?>(json['metricTarget']),
+      metricUnit: serializer.fromJson<String?>(json['metricUnit']),
       weeklyHoursTarget: serializer.fromJson<double>(json['weeklyHoursTarget']),
       status: serializer.fromJson<String>(json['status']),
       updatedAt: serializer.fromJson<String>(json['updatedAt']),
@@ -923,9 +929,9 @@ class GoalRow extends DataClass implements Insertable<GoalRow> {
       'title': serializer.toJson<String>(title),
       'why': serializer.toJson<String?>(why),
       'targetDate': serializer.toJson<String?>(targetDate),
-      'metricCurrent': serializer.toJson<double>(metricCurrent),
-      'metricTarget': serializer.toJson<double>(metricTarget),
-      'metricUnit': serializer.toJson<String>(metricUnit),
+      'metricCurrent': serializer.toJson<double?>(metricCurrent),
+      'metricTarget': serializer.toJson<double?>(metricTarget),
+      'metricUnit': serializer.toJson<String?>(metricUnit),
       'weeklyHoursTarget': serializer.toJson<double>(weeklyHoursTarget),
       'status': serializer.toJson<String>(status),
       'updatedAt': serializer.toJson<String>(updatedAt),
@@ -940,9 +946,9 @@ class GoalRow extends DataClass implements Insertable<GoalRow> {
     String? title,
     Value<String?> why = const Value.absent(),
     Value<String?> targetDate = const Value.absent(),
-    double? metricCurrent,
-    double? metricTarget,
-    String? metricUnit,
+    Value<double?> metricCurrent = const Value.absent(),
+    Value<double?> metricTarget = const Value.absent(),
+    Value<String?> metricUnit = const Value.absent(),
     double? weeklyHoursTarget,
     String? status,
     String? updatedAt,
@@ -954,9 +960,11 @@ class GoalRow extends DataClass implements Insertable<GoalRow> {
     title: title ?? this.title,
     why: why.present ? why.value : this.why,
     targetDate: targetDate.present ? targetDate.value : this.targetDate,
-    metricCurrent: metricCurrent ?? this.metricCurrent,
-    metricTarget: metricTarget ?? this.metricTarget,
-    metricUnit: metricUnit ?? this.metricUnit,
+    metricCurrent: metricCurrent.present
+        ? metricCurrent.value
+        : this.metricCurrent,
+    metricTarget: metricTarget.present ? metricTarget.value : this.metricTarget,
+    metricUnit: metricUnit.present ? metricUnit.value : this.metricUnit,
     weeklyHoursTarget: weeklyHoursTarget ?? this.weeklyHoursTarget,
     status: status ?? this.status,
     updatedAt: updatedAt ?? this.updatedAt,
@@ -1056,9 +1064,9 @@ class GoalsCompanion extends UpdateCompanion<GoalRow> {
   final Value<String> title;
   final Value<String?> why;
   final Value<String?> targetDate;
-  final Value<double> metricCurrent;
-  final Value<double> metricTarget;
-  final Value<String> metricUnit;
+  final Value<double?> metricCurrent;
+  final Value<double?> metricTarget;
+  final Value<String?> metricUnit;
   final Value<double> weeklyHoursTarget;
   final Value<String> status;
   final Value<String> updatedAt;
@@ -1087,9 +1095,9 @@ class GoalsCompanion extends UpdateCompanion<GoalRow> {
     required String title,
     this.why = const Value.absent(),
     this.targetDate = const Value.absent(),
-    required double metricCurrent,
-    required double metricTarget,
-    required String metricUnit,
+    this.metricCurrent = const Value.absent(),
+    this.metricTarget = const Value.absent(),
+    this.metricUnit = const Value.absent(),
     required double weeklyHoursTarget,
     required String status,
     required String updatedAt,
@@ -1099,9 +1107,6 @@ class GoalsCompanion extends UpdateCompanion<GoalRow> {
   }) : id = Value(id),
        areaId = Value(areaId),
        title = Value(title),
-       metricCurrent = Value(metricCurrent),
-       metricTarget = Value(metricTarget),
-       metricUnit = Value(metricUnit),
        weeklyHoursTarget = Value(weeklyHoursTarget),
        status = Value(status),
        updatedAt = Value(updatedAt);
@@ -1145,9 +1150,9 @@ class GoalsCompanion extends UpdateCompanion<GoalRow> {
     Value<String>? title,
     Value<String?>? why,
     Value<String?>? targetDate,
-    Value<double>? metricCurrent,
-    Value<double>? metricTarget,
-    Value<String>? metricUnit,
+    Value<double?>? metricCurrent,
+    Value<double?>? metricTarget,
+    Value<String?>? metricUnit,
     Value<double>? weeklyHoursTarget,
     Value<String>? status,
     Value<String>? updatedAt,
@@ -4176,9 +4181,9 @@ typedef $$GoalsTableCreateCompanionBuilder =
       required String title,
       Value<String?> why,
       Value<String?> targetDate,
-      required double metricCurrent,
-      required double metricTarget,
-      required String metricUnit,
+      Value<double?> metricCurrent,
+      Value<double?> metricTarget,
+      Value<String?> metricUnit,
       required double weeklyHoursTarget,
       required String status,
       required String updatedAt,
@@ -4193,9 +4198,9 @@ typedef $$GoalsTableUpdateCompanionBuilder =
       Value<String> title,
       Value<String?> why,
       Value<String?> targetDate,
-      Value<double> metricCurrent,
-      Value<double> metricTarget,
-      Value<String> metricUnit,
+      Value<double?> metricCurrent,
+      Value<double?> metricTarget,
+      Value<String?> metricUnit,
       Value<double> weeklyHoursTarget,
       Value<String> status,
       Value<String> updatedAt,
@@ -4447,9 +4452,9 @@ class $$GoalsTableTableManager
                 Value<String> title = const Value.absent(),
                 Value<String?> why = const Value.absent(),
                 Value<String?> targetDate = const Value.absent(),
-                Value<double> metricCurrent = const Value.absent(),
-                Value<double> metricTarget = const Value.absent(),
-                Value<String> metricUnit = const Value.absent(),
+                Value<double?> metricCurrent = const Value.absent(),
+                Value<double?> metricTarget = const Value.absent(),
+                Value<String?> metricUnit = const Value.absent(),
                 Value<double> weeklyHoursTarget = const Value.absent(),
                 Value<String> status = const Value.absent(),
                 Value<String> updatedAt = const Value.absent(),
@@ -4479,9 +4484,9 @@ class $$GoalsTableTableManager
                 required String title,
                 Value<String?> why = const Value.absent(),
                 Value<String?> targetDate = const Value.absent(),
-                required double metricCurrent,
-                required double metricTarget,
-                required String metricUnit,
+                Value<double?> metricCurrent = const Value.absent(),
+                Value<double?> metricTarget = const Value.absent(),
+                Value<String?> metricUnit = const Value.absent(),
                 required double weeklyHoursTarget,
                 required String status,
                 required String updatedAt,

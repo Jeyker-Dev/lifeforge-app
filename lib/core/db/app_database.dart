@@ -29,9 +29,9 @@ class Goals extends Table {
   TextColumn get title => text()();
   TextColumn get why => text().nullable()();
   TextColumn get targetDate => text().nullable()();
-  RealColumn get metricCurrent => real()();
-  RealColumn get metricTarget => real()();
-  TextColumn get metricUnit => text()();
+  RealColumn get metricCurrent => real().nullable()();
+  RealColumn get metricTarget => real().nullable()();
+  TextColumn get metricUnit => text().nullable()();
   RealColumn get weeklyHoursTarget => real()();
   TextColumn get status => text()();
   TextColumn get updatedAt => text()();
@@ -144,7 +144,7 @@ class AppDatabase extends _$AppDatabase {
     : super(_wrapExecutor(executor ?? _openConnection()));
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -160,6 +160,9 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from < 4) {
         await m.createTable(runningTimers);
+      }
+      if (from >= 2 && from < 5) {
+        await m.alterTable(TableMigration(goals));
       }
     },
   );
