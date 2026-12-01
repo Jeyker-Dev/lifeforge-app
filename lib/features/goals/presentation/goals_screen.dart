@@ -36,6 +36,9 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
     ref.watch(syncTriggerProvider);
     final areasAsync = ref.watch(areasStreamProvider);
     final goalsAsync = ref.watch(goalsStreamProvider);
+    final actionCounts =
+        ref.watch(goalActionCountsStreamProvider).value ??
+        const <String, ({int done, int total})>{};
 
     final activeAreas = areasAsync.value ?? const <Area>[];
     final effectiveSelectedAreaId =
@@ -58,6 +61,7 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
         context,
         areasAsync: areasAsync,
         goalsAsync: goalsAsync,
+        actionCounts: actionCounts,
         selectedAreaId: effectiveSelectedAreaId,
       ),
       floatingActionButton: FloatingActionButton.extended(
@@ -74,6 +78,7 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
     BuildContext context, {
     required AsyncValue<List<Area>> areasAsync,
     required AsyncValue<List<Goal>> goalsAsync,
+    required Map<String, ({int done, int total})> actionCounts,
     required String? selectedAreaId,
   }) {
     if (areasAsync.hasError || goalsAsync.hasError) {
@@ -153,7 +158,11 @@ class _GoalsScreenState extends ConsumerState<GoalsScreen> {
                       padding: EdgeInsets.only(
                         bottom: index == grouped.length - 1 ? 0 : 20,
                       ),
-                      child: _AreaGoalsSection(area: area, goals: areaGoals),
+                      child: _AreaGoalsSection(
+                        area: area,
+                        goals: areaGoals,
+                        actionCounts: actionCounts,
+                      ),
                     );
                   },
                 ),
@@ -272,10 +281,15 @@ class _AreaChip extends StatelessWidget {
 }
 
 class _AreaGoalsSection extends StatelessWidget {
-  const _AreaGoalsSection({required this.area, required this.goals});
+  const _AreaGoalsSection({
+    required this.area,
+    required this.goals,
+    required this.actionCounts,
+  });
 
   final Area area;
   final List<Goal> goals;
+  final Map<String, ({int done, int total})> actionCounts;
 
   @override
   Widget build(BuildContext context) {
@@ -303,6 +317,8 @@ class _AreaGoalsSection extends StatelessWidget {
           GoalCard(
             goal: goals[i],
             area: area,
+            doneActions: actionCounts[goals[i].id]?.done ?? 0,
+            totalActions: actionCounts[goals[i].id]?.total ?? 0,
             onTap: () {
               final router = GoRouter.maybeOf(context);
               if (router != null) {

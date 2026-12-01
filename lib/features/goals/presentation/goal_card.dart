@@ -5,36 +5,34 @@ import '../../areas/domain/area.dart';
 import '../domain/goal.dart';
 import 'goal_formatting.dart';
 
-/// Card displaying a single [Goal] with its area label, progress metric, and
+/// Card displaying a single [Goal] with its area label, optional progress, and
 /// weekly hours target.
 class GoalCard extends StatelessWidget {
   const GoalCard({
     super.key,
     required this.goal,
     required this.area,
+    this.doneActions = 0,
+    this.totalActions = 0,
     this.onTap,
   });
 
   final Goal goal;
   final Area area;
+  final int doneActions;
+  final int totalActions;
   final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
     final areaColor = parseForgeHexColor(area.color);
     final isCompleted = goal.status == GoalStatus.completed;
-    final ratio = goalProgressRatio(
-      goal.metricCurrent ?? 0,
-      goal.metricTarget ?? 0,
-    );
-    final percent = goalProgressPercent(
-      goal.metricCurrent ?? 0,
-      goal.metricTarget ?? 0,
-    );
     final accentColor = isCompleted ? ForgeColors.positive : areaColor;
-    final metricText =
-        '${formatMetricNumber(goal.metricCurrent ?? 0)} de '
-        '${formatMetricNumber(goal.metricTarget ?? 0)} ${goal.metricUnit ?? ''}';
+    final progress = resolveGoalProgress(
+      goal,
+      doneActions: doneActions,
+      totalActions: totalActions,
+    );
     final why = goal.why?.trim();
 
     return Material(
@@ -108,39 +106,41 @@ class GoalCard extends StatelessWidget {
                   ],
                 ),
               ],
-              const SizedBox(height: 12),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      metricText,
-                      style: const TextStyle(
-                        fontSize: 14,
-                        color: ForgeColors.onSurface,
+              if (progress != null) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        progress.label,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          color: ForgeColors.onSurface,
+                        ),
                       ),
                     ),
-                  ),
-                  Text(
-                    '$percent%',
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                      color: accentColor,
-                      fontFeatures: const [FontFeature.tabularFigures()],
+                    Text(
+                      '${progress.percent}%',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: accentColor,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              ClipRRect(
-                borderRadius: BorderRadius.circular(999),
-                child: LinearProgressIndicator(
-                  value: ratio,
-                  minHeight: 8,
-                  backgroundColor: ForgeColors.surfaceHigh,
-                  valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+                  ],
                 ),
-              ),
+                const SizedBox(height: 8),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(999),
+                  child: LinearProgressIndicator(
+                    value: progress.ratio,
+                    minHeight: 8,
+                    backgroundColor: ForgeColors.surfaceHigh,
+                    valueColor: AlwaysStoppedAnimation<Color>(accentColor),
+                  ),
+                ),
+              ],
               const SizedBox(height: 12),
               Row(
                 children: [

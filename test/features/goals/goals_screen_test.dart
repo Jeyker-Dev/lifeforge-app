@@ -8,8 +8,10 @@ import 'package:lifeforge/core/db/database_provider.dart';
 import 'package:lifeforge/core/sync/providers.dart';
 import 'package:lifeforge/core/sync/sync_exceptions.dart';
 import 'package:lifeforge/features/areas/data/drift_area_repository.dart';
+import 'package:lifeforge/features/goals/data/drift_goal_action_repository.dart';
 import 'package:lifeforge/features/goals/data/drift_goal_repository.dart';
 import 'package:lifeforge/features/goals/domain/goal.dart';
+import 'package:lifeforge/features/goals/domain/goal_action.dart';
 import 'package:lifeforge/features/goals/presentation/goal_card.dart';
 import 'package:lifeforge/features/goals/presentation/goals_screen.dart';
 
@@ -354,6 +356,84 @@ void main() {
       expect(find.text('15 de 12 libros'), findsOneWidget);
       expect(find.text('100%'), findsOneWidget);
       expect(find.text('30 min por semana'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'goal card without metric shows action progress when actions exist and hides bar when none',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final areaRepo = DriftAreaRepository(db);
+      final goalRepo = DriftGoalRepository(db);
+      final actionRepo = DriftGoalActionRepository(db);
+
+      final carrera = await areaRepo.create(name: 'Carrera', color: '#D4A373');
+      await goalRepo.upsert(
+        areaId: carrera.id,
+        title: 'Meta sin acciones',
+        weeklyHoursTarget: 3,
+      );
+      final withActions = await goalRepo.upsert(
+        areaId: carrera.id,
+        title: 'Conseguir segundo trabajo',
+        weeklyHoursTarget: 6,
+      );
+      await actionRepo.upsert(
+        goalId: withActions.id,
+        title: 'Actualizar CV',
+        kind: GoalActionKind.task,
+        done: true,
+      );
+      await actionRepo.upsert(
+        goalId: withActions.id,
+        title: 'Armar portafolio',
+        kind: GoalActionKind.task,
+        done: true,
+      );
+      await actionRepo.upsert(
+        goalId: withActions.id,
+        title: 'Aplicar a ofertas',
+        kind: GoalActionKind.milestone,
+        done: false,
+      );
+
+      await pumpGoals(tester, db);
+
+      final noActionsCard = find.ancestor(
+        of: find.text('Meta sin acciones'),
+        matching: find.byType(GoalCard),
+      );
+      expect(
+        find.descendant(
+          of: noActionsCard,
+          matching: find.byType(LinearProgressIndicator),
+        ),
+        findsNothing,
+      );
+
+      final withActionsCard = find.ancestor(
+        of: find.text('Conseguir segundo trabajo'),
+        matching: find.byType(GoalCard),
+      );
+      expect(
+        find.descendant(
+          of: withActionsCard,
+          matching: find.text('2 de 3 acciones'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: withActionsCard, matching: find.text('67%')),
+        findsOneWidget,
+      );
+      final bar = tester.widget<LinearProgressIndicator>(
+        find.descendant(
+          of: withActionsCard,
+          matching: find.byType(LinearProgressIndicator),
+        ),
+      );
+      expect(bar.value, closeTo(2 / 3, 0.001));
     },
   );
 }

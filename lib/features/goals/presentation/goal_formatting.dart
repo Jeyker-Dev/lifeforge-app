@@ -1,3 +1,49 @@
+import '../domain/goal.dart';
+
+/// Visual progress state for a [Goal] card or detail header.
+class GoalProgress {
+  const GoalProgress({
+    required this.label,
+    required this.ratio,
+    required this.percent,
+  });
+
+  final String label;
+  final double ratio;
+  final int percent;
+}
+
+/// Resolves [GoalProgress] from [goal]'s metric when defined, or from its
+/// action plan counts when the goal has no metric and at least one action.
+/// Returns `null` when the goal has neither a metric nor any actions.
+GoalProgress? resolveGoalProgress(
+  Goal goal, {
+  int doneActions = 0,
+  int totalActions = 0,
+}) {
+  if (goal.hasMetric) {
+    final current = goal.metricCurrent ?? 0;
+    final target = goal.metricTarget!;
+    final unit = goal.metricUnit!.trim();
+    return GoalProgress(
+      label:
+          '${formatMetricNumber(current)} de ${formatMetricNumber(target)} $unit',
+      ratio: goalProgressRatio(current, target),
+      percent: goalProgressPercent(current, target),
+    );
+  }
+  if (totalActions <= 0) return null;
+  final unitLabel = totalActions == 1 ? 'acción' : 'acciones';
+  return GoalProgress(
+    label: '$doneActions de $totalActions $unitLabel',
+    ratio: goalProgressRatio(doneActions.toDouble(), totalActions.toDouble()),
+    percent: goalProgressPercent(
+      doneActions.toDouble(),
+      totalActions.toDouble(),
+    ),
+  );
+}
+
 /// Parses a decimal number accepting both `.` and `,` as decimal separators.
 double? parseGoalNumber(String raw) {
   final normalized = raw.trim().replaceAll(',', '.');
