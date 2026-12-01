@@ -9,6 +9,7 @@ import '../features/auth/presentation/login_screen.dart';
 import '../features/goals/presentation/goal_detail_screen.dart';
 import '../features/goals/presentation/goals_screen.dart';
 import '../features/home/presentation/home_screen.dart';
+import '../features/week/presentation/week_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
   final rootNavigatorKey = GlobalKey<NavigatorState>();
@@ -62,6 +63,10 @@ final routerProvider = Provider<GoRouter>((ref) {
               ),
             ],
           ),
+          GoRoute(
+            path: '/week',
+            builder: (context, state) => const WeekScreen(),
+          ),
         ],
       ),
     ],
@@ -76,13 +81,20 @@ class _AppShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final selectedIndex = location.startsWith('/goals') ? 1 : 0;
+    final selectedIndex = location.startsWith('/goals')
+        ? 1
+        : location.startsWith('/week')
+        ? 2
+        : 0;
     return Scaffold(
       body: child,
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedIndex,
-        onDestinationSelected: (index) =>
-            context.go(index == 0 ? '/' : '/goals'),
+        onDestinationSelected: (index) => context.go(switch (index) {
+          1 => '/goals',
+          2 => '/week',
+          _ => '/',
+        }),
         destinations: const [
           NavigationDestination(
             icon: Icon(Icons.today_outlined),
@@ -93,6 +105,11 @@ class _AppShell extends StatelessWidget {
             icon: Icon(Icons.flag_outlined),
             selectedIcon: Icon(Icons.flag),
             label: 'Metas',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.bar_chart_outlined),
+            selectedIcon: Icon(Icons.bar_chart),
+            label: 'Semana',
           ),
         ],
       ),

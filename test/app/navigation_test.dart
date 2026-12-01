@@ -59,7 +59,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('bottom NavigationBar switches between Hoy and Metas', (
+  testWidgets('bottom NavigationBar switches between Hoy, Metas, and Semana', (
     tester,
   ) async {
     final db = AppDatabase(NativeDatabase.memory());
@@ -79,6 +79,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Aún no tienes metas'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Semana'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('BALANCE SEMANAL'), findsOneWidget);
+    expect(find.text('POR ÁREA'), findsOneWidget);
+    expect(find.text('POR META'), findsOneWidget);
 
     await tester.tap(
       find.descendant(
