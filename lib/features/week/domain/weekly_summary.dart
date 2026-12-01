@@ -30,6 +30,29 @@ class WeekRange {
     return !day.isBefore(startDate) && day.isBefore(endDateExclusive);
   }
 
+  /// Returns the Monday-to-Sunday [WeekRange] shifted by [deltaWeeks].
+  WeekRange shiftWeeks(int deltaWeeks) {
+    return weekRangeForLocalDate(
+      DateTime.utc(
+        startDate.year,
+        startDate.month,
+        startDate.day + deltaWeeks * 7,
+      ),
+    );
+  }
+
+  /// ISO-8601 week number (1–53) for this Monday-start week (A1).
+  int get isoWeekNumber {
+    final thursday = DateTime.utc(
+      startDate.year,
+      startDate.month,
+      startDate.day + 3,
+    );
+    final jan1 = DateTime.utc(thursday.year, 1, 1);
+    final dayOfYear = thursday.difference(jan1).inDays + 1;
+    return ((dayOfYear - 1) ~/ 7) + 1;
+  }
+
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
@@ -89,6 +112,16 @@ class GoalWeeklySummary {
   final Duration planned;
   final Duration real;
   final Duration target;
+
+  /// Clamped real/target progress ratio in `[0.0, 1.0]` (`0.0` if target <= 0).
+  double get realToTargetRatio => _clampedRatio(real, target);
+
+  /// Clamped real/target progress percentage in `[0, 100]`.
+  int get realToTargetPercent =>
+      (realToTargetRatio * 100).round().clamp(0, 100);
+
+  /// Clamped planned/target ratio in `[0.0, 1.0]` (`0.0` if target <= 0).
+  double get plannedToTargetRatio => _clampedRatio(planned, target);
 }
 
 /// Planned vs. real hours and weekly target for an [Area] in a week (S6).
@@ -133,6 +166,24 @@ class WeeklySummary {
   final Duration totalPlanned;
   final Duration totalReal;
   final Duration totalTarget;
+
+  /// Clamped real/planned ratio in `[0.0, 1.0]` (`0.0` if totalPlanned <= 0).
+  double get realToPlannedRatio => _clampedRatio(totalReal, totalPlanned);
+
+  /// Clamped real/planned percentage in `[0, 100]`.
+  int get realToPlannedPercent =>
+      (realToPlannedRatio * 100).round().clamp(0, 100);
+
+  /// Clamped real/target ratio in `[0.0, 1.0]` (`0.0` if totalTarget <= 0).
+  double get realToTargetRatio => _clampedRatio(totalReal, totalTarget);
+
+  /// Clamped real/target percentage in `[0, 100]`.
+  int get realToTargetPercent =>
+      (realToTargetRatio * 100).round().clamp(0, 100);
+
+  /// Total number of goals included across all areas in this summary.
+  int get totalGoalsCount =>
+      areas.fold(0, (sum, area) => sum + area.goals.length);
 }
 
 /// Computes planned vs. real weekly totals per goal and per area (S6, A1, A3, A4).

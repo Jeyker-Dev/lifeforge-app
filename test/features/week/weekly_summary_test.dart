@@ -127,6 +127,24 @@ void main() {
         expect(weekPlus2.endDateInclusive, DateTime.utc(2026, 12, 6));
       },
     );
+
+    test('shifts weeks forward and backward across month and year bounds', () {
+      final week = weekRangeForLocalDate(DateTime(2026, 1, 5));
+      final prev = week.shiftWeeks(-1);
+      final next = week.shiftWeeks(1);
+
+      expect(prev.startDate, DateTime.utc(2025, 12, 29));
+      expect(prev.endDateInclusive, DateTime.utc(2026, 1, 4));
+      expect(next.startDate, DateTime.utc(2026, 1, 12));
+      expect(next.endDateInclusive, DateTime.utc(2026, 1, 18));
+    });
+
+    test('computes ISO week number for Monday-start weeks', () {
+      expect(weekRangeForLocalDate(DateTime(2025, 11, 17)).isoWeekNumber, 47);
+      expect(weekRangeForLocalDate(DateTime(2026, 11, 30)).isoWeekNumber, 49);
+      expect(weekRangeForLocalDate(DateTime(2025, 12, 29)).isoWeekNumber, 1);
+      expect(weekRangeForLocalDate(DateTime(2024, 12, 30)).isoWeekNumber, 1);
+    });
   });
 
   group('computeWeeklySummary (S6, A1, A3, A4)', () {
@@ -273,6 +291,14 @@ void main() {
         expect(summary.totalPlanned, const Duration(hours: 4, minutes: 30));
         expect(summary.totalReal, const Duration(hours: 5));
         expect(summary.totalTarget, const Duration(hours: 10, minutes: 30));
+        expect(summary.totalGoalsCount, 4);
+        expect(summary.realToPlannedRatio, 1.0);
+        expect(summary.realToPlannedPercent, 100);
+        expect(summary.realToTargetPercent, 48);
+
+        expect(saludSummary.goals[0].realToTargetPercent, 50);
+        expect(saludSummary.goals[0].plannedToTargetRatio, 0.5);
+        expect(saludSummary.goals[0].realToTargetRatio, 0.5);
       },
     );
 

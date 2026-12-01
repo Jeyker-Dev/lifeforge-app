@@ -181,11 +181,7 @@ final currentWeekRangeProvider = Provider<WeekRange>(
   (ref) => weekRangeForLocalDate(ref.watch(todayDateProvider)),
 );
 
-/// Watches planned time blocks across a padded +/- 1 day window around the
-/// current week so [computeWeeklySummary] can assign blocks using local start
-/// time (A3, A4).
-final weeklyTimeBlocksStreamProvider = StreamProvider<List<TimeBlock>>((ref) {
-  final week = ref.watch(currentWeekRangeProvider);
+Stream<List<TimeBlock>> _watchWeekTimeBlocks(Ref ref, WeekRange week) {
   final padStart = DateTime.utc(
     week.startDate.year,
     week.startDate.month,
@@ -197,12 +193,9 @@ final weeklyTimeBlocksStreamProvider = StreamProvider<List<TimeBlock>>((ref) {
     week.endDateInclusive.day + 1,
   );
   return ref.watch(timeBlockRepositoryProvider).watchRange(padStart, padEnd);
-});
+}
 
-/// Watches active time entries whose `started_at` falls in the current local
-/// Monday-to-Sunday week (A1, A3, A4).
-final weeklyTimeEntriesStreamProvider = StreamProvider<List<TimeEntry>>((ref) {
-  final week = ref.watch(currentWeekRangeProvider);
+Stream<List<TimeEntry>> _watchWeekTimeEntries(Ref ref, WeekRange week) {
   final startUtc = DateTime(
     week.startDate.year,
     week.startDate.month,
@@ -214,23 +207,69 @@ final weeklyTimeEntriesStreamProvider = StreamProvider<List<TimeEntry>>((ref) {
     week.endDateExclusive.day,
   ).toUtc();
   return ref.watch(timeEntryRepositoryProvider).watchRange(startUtc, endUtc);
-});
+}
 
-/// Computes the reactive [WeeklySummary] for the current week (S6).
-final currentWeekSummaryProvider = Provider<WeeklySummary>((ref) {
-  final week = ref.watch(currentWeekRangeProvider);
+/// Watches planned time blocks across a padded +/- 1 day window around [week]
+/// so [computeWeeklySummary] can assign blocks using local start time (A3, A4).
+final weeklyTimeBlocksForWeekProvider =
+    StreamProvider.family<List<TimeBlock>, WeekRange>(
+      (ref, week) => _watchWeekTimeBlocks(ref, week),
+    );
+
+/// Watches active time entries whose `started_at` falls in [week] in the
+/// phone's local time zone (A1, A3, A4).
+final weeklyTimeEntriesForWeekProvider =
+    StreamProvider.family<List<TimeEntry>, WeekRange>(
+      (ref, week) => _watchWeekTimeEntries(ref, week),
+    );
+
+WeeklySummary _buildWeekSummary(
+  Ref ref,
+  WeekRange week,
+  AsyncValue<List<TimeBlock>> blocksAsync,
+  AsyncValue<List<TimeEntry>> entriesAsync,
+) {
   final areas = ref.watch(areasStreamProvider).value ?? const <Area>[];
   final goals = ref.watch(goalsStreamProvider).value ?? const <Goal>[];
-  final blocks =
-      ref.watch(weeklyTimeBlocksStreamProvider).value ?? const <TimeBlock>[];
-  final entries =
-      ref.watch(weeklyTimeEntriesStreamProvider).value ?? const <TimeEntry>[];
+  final blocks = blocksAsync.value ?? const <TimeBlock>[];
+  final entries = entriesAsync.value ?? const <TimeEntry>[];
   return computeWeeklySummary(
     week: week,
     areas: areas,
     goals: goals,
     blocks: blocks,
     entries: entries,
+  );
+}
+
+/// Computes the reactive [WeeklySummary] for [week] (S6).
+final weekSummaryProvider = Provider.family<WeeklySummary, WeekRange>(
+  (ref, week) => _buildWeekSummary(
+    ref,
+    week,
+    ref.watch(weeklyTimeBlocksForWeekProvider(week)),
+    ref.watch(weeklyTimeEntriesForWeekProvider(week)),
+  ),
+);
+
+/// Watches planned time blocks for the current week (A3, A4).
+final weeklyTimeBlocksStreamProvider = StreamProvider<List<TimeBlock>>(
+  (ref) => _watchWeekTimeBlocks(ref, ref.watch(currentWeekRangeProvider)),
+);
+
+/// Watches active time entries for the current week (A1, A3, A4).
+final weeklyTimeEntriesStreamProvider = StreamProvider<List<TimeEntry>>(
+  (ref) => _watchWeekTimeEntries(ref, ref.watch(currentWeekRangeProvider)),
+);
+
+/// Computes the reactive [WeeklySummary] for the current week (S6).
+final currentWeekSummaryProvider = Provider<WeeklySummary>((ref) {
+  final week = ref.watch(currentWeekRangeProvider);
+  return _buildWeekSummary(
+    ref,
+    week,
+    ref.watch(weeklyTimeBlocksStreamProvider),
+    ref.watch(weeklyTimeEntriesStreamProvider),
   );
 });
 
