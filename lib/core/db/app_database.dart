@@ -96,6 +96,18 @@ class TimeEntries extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// Local-only active stopwatch state (never synced; S3).
+@DataClassName('RunningTimerRow')
+class RunningTimers extends Table {
+  TextColumn get id => text()();
+  TextColumn get startedAt => text()();
+  TextColumn get goalId => text().nullable()();
+  TextColumn get blockId => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
 /// Queue of entities that have local changes waiting to be pushed to the API.
 @DataClassName('SyncOutboxRow')
 class SyncOutbox extends Table {
@@ -122,6 +134,7 @@ class SyncCursors extends Table {
     GoalActions,
     TimeBlocks,
     TimeEntries,
+    RunningTimers,
     SyncOutbox,
     SyncCursors,
   ],
@@ -131,7 +144,7 @@ class AppDatabase extends _$AppDatabase {
     : super(_wrapExecutor(executor ?? _openConnection()));
 
   @override
-  int get schemaVersion => 3;
+  int get schemaVersion => 4;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -144,6 +157,9 @@ class AppDatabase extends _$AppDatabase {
       if (from < 3) {
         await m.createTable(timeBlocks);
         await m.createTable(timeEntries);
+      }
+      if (from < 4) {
+        await m.createTable(runningTimers);
       }
     },
   );

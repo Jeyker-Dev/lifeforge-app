@@ -3091,6 +3091,316 @@ class TimeEntriesCompanion extends UpdateCompanion<TimeEntryRow> {
   }
 }
 
+class $RunningTimersTable extends RunningTimers
+    with TableInfo<$RunningTimersTable, RunningTimerRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $RunningTimersTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _idMeta = const VerificationMeta('id');
+  @override
+  late final GeneratedColumn<String> id = GeneratedColumn<String>(
+    'id',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _startedAtMeta = const VerificationMeta(
+    'startedAt',
+  );
+  @override
+  late final GeneratedColumn<String> startedAt = GeneratedColumn<String>(
+    'started_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _goalIdMeta = const VerificationMeta('goalId');
+  @override
+  late final GeneratedColumn<String> goalId = GeneratedColumn<String>(
+    'goal_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _blockIdMeta = const VerificationMeta(
+    'blockId',
+  );
+  @override
+  late final GeneratedColumn<String> blockId = GeneratedColumn<String>(
+    'block_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [id, startedAt, goalId, blockId];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'running_timers';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<RunningTimerRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('id')) {
+      context.handle(_idMeta, id.isAcceptableOrUnknown(data['id']!, _idMeta));
+    } else if (isInserting) {
+      context.missing(_idMeta);
+    }
+    if (data.containsKey('started_at')) {
+      context.handle(
+        _startedAtMeta,
+        startedAt.isAcceptableOrUnknown(data['started_at']!, _startedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_startedAtMeta);
+    }
+    if (data.containsKey('goal_id')) {
+      context.handle(
+        _goalIdMeta,
+        goalId.isAcceptableOrUnknown(data['goal_id']!, _goalIdMeta),
+      );
+    }
+    if (data.containsKey('block_id')) {
+      context.handle(
+        _blockIdMeta,
+        blockId.isAcceptableOrUnknown(data['block_id']!, _blockIdMeta),
+      );
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {id};
+  @override
+  RunningTimerRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return RunningTimerRow(
+      id: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}id'],
+      )!,
+      startedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}started_at'],
+      )!,
+      goalId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}goal_id'],
+      ),
+      blockId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}block_id'],
+      ),
+    );
+  }
+
+  @override
+  $RunningTimersTable createAlias(String alias) {
+    return $RunningTimersTable(attachedDatabase, alias);
+  }
+}
+
+class RunningTimerRow extends DataClass implements Insertable<RunningTimerRow> {
+  final String id;
+  final String startedAt;
+  final String? goalId;
+  final String? blockId;
+  const RunningTimerRow({
+    required this.id,
+    required this.startedAt,
+    this.goalId,
+    this.blockId,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['id'] = Variable<String>(id);
+    map['started_at'] = Variable<String>(startedAt);
+    if (!nullToAbsent || goalId != null) {
+      map['goal_id'] = Variable<String>(goalId);
+    }
+    if (!nullToAbsent || blockId != null) {
+      map['block_id'] = Variable<String>(blockId);
+    }
+    return map;
+  }
+
+  RunningTimersCompanion toCompanion(bool nullToAbsent) {
+    return RunningTimersCompanion(
+      id: Value(id),
+      startedAt: Value(startedAt),
+      goalId: goalId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(goalId),
+      blockId: blockId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(blockId),
+    );
+  }
+
+  factory RunningTimerRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return RunningTimerRow(
+      id: serializer.fromJson<String>(json['id']),
+      startedAt: serializer.fromJson<String>(json['startedAt']),
+      goalId: serializer.fromJson<String?>(json['goalId']),
+      blockId: serializer.fromJson<String?>(json['blockId']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'id': serializer.toJson<String>(id),
+      'startedAt': serializer.toJson<String>(startedAt),
+      'goalId': serializer.toJson<String?>(goalId),
+      'blockId': serializer.toJson<String?>(blockId),
+    };
+  }
+
+  RunningTimerRow copyWith({
+    String? id,
+    String? startedAt,
+    Value<String?> goalId = const Value.absent(),
+    Value<String?> blockId = const Value.absent(),
+  }) => RunningTimerRow(
+    id: id ?? this.id,
+    startedAt: startedAt ?? this.startedAt,
+    goalId: goalId.present ? goalId.value : this.goalId,
+    blockId: blockId.present ? blockId.value : this.blockId,
+  );
+  RunningTimerRow copyWithCompanion(RunningTimersCompanion data) {
+    return RunningTimerRow(
+      id: data.id.present ? data.id.value : this.id,
+      startedAt: data.startedAt.present ? data.startedAt.value : this.startedAt,
+      goalId: data.goalId.present ? data.goalId.value : this.goalId,
+      blockId: data.blockId.present ? data.blockId.value : this.blockId,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RunningTimerRow(')
+          ..write('id: $id, ')
+          ..write('startedAt: $startedAt, ')
+          ..write('goalId: $goalId, ')
+          ..write('blockId: $blockId')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(id, startedAt, goalId, blockId);
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is RunningTimerRow &&
+          other.id == this.id &&
+          other.startedAt == this.startedAt &&
+          other.goalId == this.goalId &&
+          other.blockId == this.blockId);
+}
+
+class RunningTimersCompanion extends UpdateCompanion<RunningTimerRow> {
+  final Value<String> id;
+  final Value<String> startedAt;
+  final Value<String?> goalId;
+  final Value<String?> blockId;
+  final Value<int> rowid;
+  const RunningTimersCompanion({
+    this.id = const Value.absent(),
+    this.startedAt = const Value.absent(),
+    this.goalId = const Value.absent(),
+    this.blockId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  RunningTimersCompanion.insert({
+    required String id,
+    required String startedAt,
+    this.goalId = const Value.absent(),
+    this.blockId = const Value.absent(),
+    this.rowid = const Value.absent(),
+  }) : id = Value(id),
+       startedAt = Value(startedAt);
+  static Insertable<RunningTimerRow> custom({
+    Expression<String>? id,
+    Expression<String>? startedAt,
+    Expression<String>? goalId,
+    Expression<String>? blockId,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (id != null) 'id': id,
+      if (startedAt != null) 'started_at': startedAt,
+      if (goalId != null) 'goal_id': goalId,
+      if (blockId != null) 'block_id': blockId,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  RunningTimersCompanion copyWith({
+    Value<String>? id,
+    Value<String>? startedAt,
+    Value<String?>? goalId,
+    Value<String?>? blockId,
+    Value<int>? rowid,
+  }) {
+    return RunningTimersCompanion(
+      id: id ?? this.id,
+      startedAt: startedAt ?? this.startedAt,
+      goalId: goalId ?? this.goalId,
+      blockId: blockId ?? this.blockId,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (id.present) {
+      map['id'] = Variable<String>(id.value);
+    }
+    if (startedAt.present) {
+      map['started_at'] = Variable<String>(startedAt.value);
+    }
+    if (goalId.present) {
+      map['goal_id'] = Variable<String>(goalId.value);
+    }
+    if (blockId.present) {
+      map['block_id'] = Variable<String>(blockId.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('RunningTimersCompanion(')
+          ..write('id: $id, ')
+          ..write('startedAt: $startedAt, ')
+          ..write('goalId: $goalId, ')
+          ..write('blockId: $blockId, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 class $SyncOutboxTable extends SyncOutbox
     with TableInfo<$SyncOutboxTable, SyncOutboxRow> {
   @override
@@ -3607,6 +3917,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
   late final $GoalActionsTable goalActions = $GoalActionsTable(this);
   late final $TimeBlocksTable timeBlocks = $TimeBlocksTable(this);
   late final $TimeEntriesTable timeEntries = $TimeEntriesTable(this);
+  late final $RunningTimersTable runningTimers = $RunningTimersTable(this);
   late final $SyncOutboxTable syncOutbox = $SyncOutboxTable(this);
   late final $SyncCursorsTable syncCursors = $SyncCursorsTable(this);
   @override
@@ -3619,6 +3930,7 @@ abstract class _$AppDatabase extends GeneratedDatabase {
     goalActions,
     timeBlocks,
     timeEntries,
+    runningTimers,
     syncOutbox,
     syncCursors,
   ];
@@ -5109,6 +5421,187 @@ typedef $$TimeEntriesTableProcessedTableManager =
       TimeEntryRow,
       PrefetchHooks Function()
     >;
+typedef $$RunningTimersTableCreateCompanionBuilder =
+    RunningTimersCompanion Function({
+      required String id,
+      required String startedAt,
+      Value<String?> goalId,
+      Value<String?> blockId,
+      Value<int> rowid,
+    });
+typedef $$RunningTimersTableUpdateCompanionBuilder =
+    RunningTimersCompanion Function({
+      Value<String> id,
+      Value<String> startedAt,
+      Value<String?> goalId,
+      Value<String?> blockId,
+      Value<int> rowid,
+    });
+
+class $$RunningTimersTableFilterComposer
+    extends Composer<_$AppDatabase, $RunningTimersTable> {
+  $$RunningTimersTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get startedAt => $composableBuilder(
+    column: $table.startedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get goalId => $composableBuilder(
+    column: $table.goalId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get blockId => $composableBuilder(
+    column: $table.blockId,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$RunningTimersTableOrderingComposer
+    extends Composer<_$AppDatabase, $RunningTimersTable> {
+  $$RunningTimersTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get id => $composableBuilder(
+    column: $table.id,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get startedAt => $composableBuilder(
+    column: $table.startedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get goalId => $composableBuilder(
+    column: $table.goalId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get blockId => $composableBuilder(
+    column: $table.blockId,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$RunningTimersTableAnnotationComposer
+    extends Composer<_$AppDatabase, $RunningTimersTable> {
+  $$RunningTimersTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get id =>
+      $composableBuilder(column: $table.id, builder: (column) => column);
+
+  GeneratedColumn<String> get startedAt =>
+      $composableBuilder(column: $table.startedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get goalId =>
+      $composableBuilder(column: $table.goalId, builder: (column) => column);
+
+  GeneratedColumn<String> get blockId =>
+      $composableBuilder(column: $table.blockId, builder: (column) => column);
+}
+
+class $$RunningTimersTableTableManager
+    extends
+        RootTableManager<
+          _$AppDatabase,
+          $RunningTimersTable,
+          RunningTimerRow,
+          $$RunningTimersTableFilterComposer,
+          $$RunningTimersTableOrderingComposer,
+          $$RunningTimersTableAnnotationComposer,
+          $$RunningTimersTableCreateCompanionBuilder,
+          $$RunningTimersTableUpdateCompanionBuilder,
+          (
+            RunningTimerRow,
+            BaseReferences<_$AppDatabase, $RunningTimersTable, RunningTimerRow>,
+          ),
+          RunningTimerRow,
+          PrefetchHooks Function()
+        > {
+  $$RunningTimersTableTableManager(_$AppDatabase db, $RunningTimersTable table)
+    : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$RunningTimersTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$RunningTimersTableOrderingComposer($db: db, $table: table),
+          createComputedFieldComposer: () =>
+              $$RunningTimersTableAnnotationComposer($db: db, $table: table),
+          updateCompanionCallback:
+              ({
+                Value<String> id = const Value.absent(),
+                Value<String> startedAt = const Value.absent(),
+                Value<String?> goalId = const Value.absent(),
+                Value<String?> blockId = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => RunningTimersCompanion(
+                id: id,
+                startedAt: startedAt,
+                goalId: goalId,
+                blockId: blockId,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String id,
+                required String startedAt,
+                Value<String?> goalId = const Value.absent(),
+                Value<String?> blockId = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => RunningTimersCompanion.insert(
+                id: id,
+                startedAt: startedAt,
+                goalId: goalId,
+                blockId: blockId,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map((e) => (e.readTable(table), BaseReferences(db, table, e)))
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$RunningTimersTableProcessedTableManager =
+    ProcessedTableManager<
+      _$AppDatabase,
+      $RunningTimersTable,
+      RunningTimerRow,
+      $$RunningTimersTableFilterComposer,
+      $$RunningTimersTableOrderingComposer,
+      $$RunningTimersTableAnnotationComposer,
+      $$RunningTimersTableCreateCompanionBuilder,
+      $$RunningTimersTableUpdateCompanionBuilder,
+      (
+        RunningTimerRow,
+        BaseReferences<_$AppDatabase, $RunningTimersTable, RunningTimerRow>,
+      ),
+      RunningTimerRow,
+      PrefetchHooks Function()
+    >;
 typedef $$SyncOutboxTableCreateCompanionBuilder =
     SyncOutboxCompanion Function({
       Value<int> id,
@@ -5441,6 +5934,8 @@ class $AppDatabaseManager {
       $$TimeBlocksTableTableManager(_db, _db.timeBlocks);
   $$TimeEntriesTableTableManager get timeEntries =>
       $$TimeEntriesTableTableManager(_db, _db.timeEntries);
+  $$RunningTimersTableTableManager get runningTimers =>
+      $$RunningTimersTableTableManager(_db, _db.runningTimers);
   $$SyncOutboxTableTableManager get syncOutbox =>
       $$SyncOutboxTableTableManager(_db, _db.syncOutbox);
   $$SyncCursorsTableTableManager get syncCursors =>
