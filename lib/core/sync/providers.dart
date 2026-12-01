@@ -21,8 +21,11 @@ import '../../features/goals/domain/goal.dart';
 import '../../features/goals/domain/goal_action.dart';
 import '../../features/goals/domain/goal_action_repository.dart';
 import '../../features/goals/domain/goal_repository.dart';
+import '../../features/tracking/data/drift_running_timer_repository.dart';
 import '../../features/tracking/data/drift_time_entry_repository.dart';
 import '../../features/tracking/data/time_entries_remote.dart';
+import '../../features/tracking/domain/running_timer.dart';
+import '../../features/tracking/domain/running_timer_repository.dart';
 import '../../features/tracking/domain/time_entry.dart';
 import '../../features/tracking/domain/time_entry_repository.dart';
 import '../db/database_provider.dart';
@@ -93,6 +96,12 @@ final timeEntryRepositoryProvider = Provider<TimeEntryRepository>((ref) {
   return DriftTimeEntryRepository(db, onWrite: () => unawaited(sync.syncAll()));
 });
 
+final runningTimerRepositoryProvider = Provider<RunningTimerRepository>((ref) {
+  final db = ref.watch(appDatabaseProvider);
+  final now = ref.watch(nowUtcProvider);
+  return DriftRunningTimerRepository(db, clock: now);
+});
+
 final areasStreamProvider = StreamProvider<List<Area>>(
   (ref) => ref.watch(areaRepositoryProvider).watchAll(),
 );
@@ -120,6 +129,16 @@ final todayDateProvider = Provider<DateTime>((ref) {
 
 final timeEntriesStreamProvider = StreamProvider<List<TimeEntry>>(
   (ref) => ref.watch(timeEntryRepositoryProvider).watchAll(),
+);
+
+final activeTimerStreamProvider = StreamProvider<RunningTimer?>(
+  (ref) => ref.watch(runningTimerRepositoryProvider).watchActive(),
+);
+
+/// Provides a UTC clock callback, overridable in tests.
+final nowUtcProvider = Provider<DateTime Function()>(
+  (ref) =>
+      () => DateTime.now().toUtc(),
 );
 
 /// Emits connectivity transitions from [Connectivity.onConnectivityChanged].
