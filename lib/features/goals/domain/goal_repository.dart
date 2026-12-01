@@ -20,9 +20,9 @@ abstract interface class GoalRepository {
     required String title,
     String? why,
     DateTime? targetDate,
-    required double metricCurrent,
-    required double metricTarget,
-    required String metricUnit,
+    double? metricCurrent,
+    double? metricTarget,
+    String? metricUnit,
     required double weeklyHoursTarget,
     GoalStatus status = GoalStatus.active,
   });

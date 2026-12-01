@@ -631,6 +631,54 @@ void main() {
         expect(validLocal.serverUpdatedAt, DateTime.utc(2026, 11, 24, 12, 5));
       },
     );
+
+    test(
+      'pushes null metric fields to outbox payload and pulls RemoteGoal with null metrics',
+      () async {
+        final localNoMetric = await goalRepo.upsert(
+          areaId: 'area-1',
+          title: 'Conseguir un segundo trabajo',
+          weeklyHoursTarget: 6,
+        );
+
+        final pulledRemote = RemoteGoal.fromJson({
+          'id': 'remote-no-metric',
+          'area_id': 'area-1',
+          'title': 'Dormir mejor',
+          'why': null,
+          'target_date': null,
+          'metric_current': null,
+          'metric_target': null,
+          'metric_unit': null,
+          'weekly_hours_target': 7,
+          'status': 'active',
+          'updated_at': '2026-11-25T12:00:00.000Z',
+          'deleted_at': null,
+          'server_updated_at': '2026-11-25T12:00:01.000Z',
+        });
+        goalsRemote.pullResponseGoals = [pulledRemote];
+
+        await fullSync.syncAll();
+
+        expect(goalsRemote.pushed, hasLength(1));
+        final pushedJson = goalsRemote.pushed.single.toJson();
+        expect(pushedJson['metric_current'], isNull);
+        expect(pushedJson['metric_target'], isNull);
+        expect(pushedJson['metric_unit'], isNull);
+
+        final allGoals = await goalRepo.watchByArea('area-1').first;
+        final byId = {for (final g in allGoals) g.id: g};
+        expect(byId[localNoMetric.id]!.metricCurrent, isNull);
+        expect(byId[localNoMetric.id]!.metricTarget, isNull);
+        expect(byId[localNoMetric.id]!.metricUnit, isNull);
+        expect(byId[localNoMetric.id]!.pendingSync, isFalse);
+
+        expect(byId['remote-no-metric']!.title, 'Dormir mejor');
+        expect(byId['remote-no-metric']!.metricCurrent, isNull);
+        expect(byId['remote-no-metric']!.metricTarget, isNull);
+        expect(byId['remote-no-metric']!.metricUnit, isNull);
+      },
+    );
   });
 
   group('default life areas seeding (A3)', () {

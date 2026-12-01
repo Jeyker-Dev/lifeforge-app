@@ -180,4 +180,56 @@ void main() {
       expect(await db.select(db.syncOutbox).get(), isEmpty);
     },
   );
+
+  test(
+    'watchCountsByGoal returns done and total counts per goal excluding deleted',
+    () async {
+      final a1 = await repo.upsert(
+        goalId: 'goal-1',
+        title: 'CV',
+        kind: GoalActionKind.task,
+        done: true,
+      );
+      await repo.upsert(
+        goalId: 'goal-1',
+        title: 'Portafolio',
+        kind: GoalActionKind.task,
+        done: true,
+      );
+      await repo.upsert(
+        goalId: 'goal-1',
+        title: 'Aplicar',
+        kind: GoalActionKind.milestone,
+      );
+      final deleted = await repo.upsert(
+        goalId: 'goal-1',
+        title: 'Descartada',
+        kind: GoalActionKind.task,
+        done: true,
+      );
+      await repo.upsert(
+        goalId: 'goal-2',
+        title: 'Otra meta',
+        kind: GoalActionKind.task,
+      );
+      await repo.delete(deleted.id);
+
+      expect(await repo.watchCountsByGoal().first, {
+        'goal-1': (done: 2, total: 3),
+        'goal-2': (done: 0, total: 1),
+      });
+
+      await repo.upsert(
+        id: a1.id,
+        goalId: 'goal-1',
+        title: 'CV',
+        kind: GoalActionKind.task,
+        done: false,
+      );
+      expect(await repo.watchCountsByGoal().first, {
+        'goal-1': (done: 1, total: 3),
+        'goal-2': (done: 0, total: 1),
+      });
+    },
+  );
 }

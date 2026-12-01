@@ -148,6 +148,11 @@ final goalActionsStreamProvider =
           ref.watch(goalActionRepositoryProvider).watchByGoal(goalId),
     );
 
+final goalActionCountsStreamProvider =
+    StreamProvider<Map<String, ({int done, int total})>>(
+      (ref) => ref.watch(goalActionRepositoryProvider).watchCountsByGoal(),
+    );
+
 final timeBlocksByDateStreamProvider =
     StreamProvider.family<List<TimeBlock>, DateTime>(
       (ref, date) => ref.watch(timeBlockRepositoryProvider).watchByDate(date),

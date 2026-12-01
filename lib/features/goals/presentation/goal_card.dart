@@ -23,12 +23,18 @@ class GoalCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final areaColor = parseForgeHexColor(area.color);
     final isCompleted = goal.status == GoalStatus.completed;
-    final ratio = goalProgressRatio(goal.metricCurrent, goal.metricTarget);
-    final percent = goalProgressPercent(goal.metricCurrent, goal.metricTarget);
+    final ratio = goalProgressRatio(
+      goal.metricCurrent ?? 0,
+      goal.metricTarget ?? 0,
+    );
+    final percent = goalProgressPercent(
+      goal.metricCurrent ?? 0,
+      goal.metricTarget ?? 0,
+    );
     final accentColor = isCompleted ? ForgeColors.positive : areaColor;
     final metricText =
-        '${formatMetricNumber(goal.metricCurrent)} de '
-        '${formatMetricNumber(goal.metricTarget)} ${goal.metricUnit}';
+        '${formatMetricNumber(goal.metricCurrent ?? 0)} de '
+        '${formatMetricNumber(goal.metricTarget ?? 0)} ${goal.metricUnit ?? ''}';
     final why = goal.why?.trim();
 
     return Material(

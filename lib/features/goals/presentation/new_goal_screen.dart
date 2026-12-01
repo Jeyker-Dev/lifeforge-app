@@ -42,10 +42,14 @@ class _NewGoalScreenState extends ConsumerState<NewGoalScreen> {
     _titleController = TextEditingController(text: goal?.title ?? '');
     _whyController = TextEditingController(text: goal?.why ?? '');
     _currentController = TextEditingController(
-      text: goal == null ? '0' : formatMetricNumber(goal.metricCurrent),
+      text: goal?.metricCurrent == null
+          ? '0'
+          : formatMetricNumber(goal!.metricCurrent!),
     );
     _targetController = TextEditingController(
-      text: goal == null ? '' : formatMetricNumber(goal.metricTarget),
+      text: goal?.metricTarget == null
+          ? ''
+          : formatMetricNumber(goal!.metricTarget!),
     );
     _unitController = TextEditingController(text: goal?.metricUnit ?? '');
     _hoursController = TextEditingController(

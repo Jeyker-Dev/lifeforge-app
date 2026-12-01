@@ -15,7 +15,7 @@ enum GoalStatus {
   };
 }
 
-/// A life goal inside an area, with progress metric and weekly hours target.
+/// A life goal inside an area, with optional progress metric and weekly hours target.
 class Goal {
   const Goal({
     required this.id,
@@ -23,9 +23,9 @@ class Goal {
     required this.title,
     this.why,
     this.targetDate,
-    required this.metricCurrent,
-    required this.metricTarget,
-    required this.metricUnit,
+    this.metricCurrent,
+    this.metricTarget,
+    this.metricUnit,
     required this.weeklyHoursTarget,
     required this.status,
     required this.updatedAt,
@@ -39,9 +39,9 @@ class Goal {
   final String title;
   final String? why;
   final DateTime? targetDate;
-  final double metricCurrent;
-  final double metricTarget;
-  final String metricUnit;
+  final double? metricCurrent;
+  final double? metricTarget;
+  final String? metricUnit;
   final double weeklyHoursTarget;
   final GoalStatus status;
   final DateTime updatedAt;
@@ -50,6 +50,12 @@ class Goal {
 
   /// True when the goal has a pending entry in the local sync outbox.
   final bool pendingSync;
+
+  /// True when this goal defines a target and unit for metric progress.
+  bool get hasMetric =>
+      metricTarget != null &&
+      metricUnit != null &&
+      metricUnit!.trim().isNotEmpty;
 
   @override
   bool operator ==(Object other) =>

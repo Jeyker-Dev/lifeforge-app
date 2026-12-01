@@ -413,4 +413,57 @@ void main() {
       );
     },
   );
+
+  test(
+    'upsert creates and updates goal without metric fields and can add or clear metrics',
+    () async {
+      final created = await goalRepo.upsert(
+        areaId: 'area-1',
+        title: 'Conseguir un segundo trabajo',
+        weeklyHoursTarget: 6,
+      );
+
+      expect(created.metricCurrent, isNull);
+      expect(created.metricTarget, isNull);
+      expect(created.metricUnit, isNull);
+      expect(created.hasMetric, isFalse);
+
+      final watched = await goalRepo.watchAll().first;
+      expect(watched.single, created);
+
+      final outbox = await db.select(db.syncOutbox).get();
+      expect(outbox, hasLength(1));
+      expect(outbox.single.entity, 'goal');
+
+      now = now.add(const Duration(minutes: 2));
+      final withMetric = await goalRepo.upsert(
+        id: created.id,
+        areaId: 'area-1',
+        title: 'Conseguir un segundo trabajo',
+        metricCurrent: 1,
+        metricTarget: 5,
+        metricUnit: 'entrevistas',
+        weeklyHoursTarget: 6,
+      );
+      expect(withMetric.hasMetric, isTrue);
+      expect(withMetric.metricCurrent, 1);
+      expect(withMetric.metricTarget, 5);
+      expect(withMetric.metricUnit, 'entrevistas');
+
+      now = now.add(const Duration(minutes: 2));
+      final cleared = await goalRepo.upsert(
+        id: created.id,
+        areaId: 'area-1',
+        title: 'Conseguir un segundo trabajo',
+        weeklyHoursTarget: 6,
+      );
+      expect(cleared.hasMetric, isFalse);
+      expect(cleared.metricCurrent, isNull);
+      expect(cleared.metricTarget, isNull);
+      expect(cleared.metricUnit, isNull);
+
+      final persisted = (await goalRepo.watchAll().first).single;
+      expect(persisted, cleared);
+    },
+  );
 }

@@ -547,11 +547,17 @@ class _GoalMetricCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isCompleted = goal.status == GoalStatus.completed;
     final accentColor = isCompleted ? ForgeColors.positive : areaColor;
-    final ratio = goalProgressRatio(goal.metricCurrent, goal.metricTarget);
-    final percent = goalProgressPercent(goal.metricCurrent, goal.metricTarget);
+    final ratio = goalProgressRatio(
+      goal.metricCurrent ?? 0,
+      goal.metricTarget ?? 0,
+    );
+    final percent = goalProgressPercent(
+      goal.metricCurrent ?? 0,
+      goal.metricTarget ?? 0,
+    );
     final metricText =
-        '${formatMetricNumber(goal.metricCurrent)} de '
-        '${formatMetricNumber(goal.metricTarget)} ${goal.metricUnit}';
+        '${formatMetricNumber(goal.metricCurrent ?? 0)} de '
+        '${formatMetricNumber(goal.metricTarget ?? 0)} ${goal.metricUnit ?? ''}';
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -934,7 +940,7 @@ class _UpdateMetricDialogState extends State<_UpdateMetricDialog> {
   void initState() {
     super.initState();
     _controller = TextEditingController(
-      text: formatMetricNumber(widget.goal.metricCurrent),
+      text: formatMetricNumber(widget.goal.metricCurrent ?? 0),
     );
   }
 
