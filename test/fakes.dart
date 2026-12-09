@@ -352,6 +352,7 @@ class FakeLocalNotificationClient implements LocalNotificationClient {
   int initializeCalls = 0;
   int cancelAllCalls = 0;
   final Map<int, ScheduledBlockNotification> scheduled = {};
+  final Map<int, ScheduledHabitNotification> scheduledHabits = {};
 
   @override
   Future<void> initialize() async {
@@ -362,15 +363,34 @@ class FakeLocalNotificationClient implements LocalNotificationClient {
   Future<void> cancelAll() async {
     cancelAllCalls++;
     scheduled.clear();
+    scheduledHabits.clear();
   }
 
   @override
   Future<void> cancel(int id) async {
     scheduled.remove(id);
+    scheduledHabits.remove(id);
   }
 
   @override
   Future<void> schedule(ScheduledBlockNotification notification) async {
     scheduled[notification.id] = notification;
   }
+
+  @override
+  Future<void> scheduleHabit(ScheduledHabitNotification notification) async {
+    scheduledHabits[notification.id] = notification;
+  }
+
+  @override
+  Future<List<PendingLocalNotification>> pendingNotifications() async => [
+    for (final block in scheduled.values)
+      (id: block.id, payload: block.blockId),
+    for (final habit in scheduledHabits.values)
+      (
+        id: habit.id,
+        payload:
+            '$habitNotificationPayloadPrefix${habit.habitId}:${habit.date}',
+      ),
+  ];
 }

@@ -6,38 +6,13 @@ import 'package:lifeforge/features/day/domain/block_notification_scheduler.dart'
 import 'package:lifeforge/features/day/domain/time_block.dart';
 import 'package:lifeforge/features/goals/data/drift_goal_repository.dart';
 
-class _RecordingNotificationClient implements LocalNotificationClient {
-  int initializeCalls = 0;
-  int cancelAllCalls = 0;
-  final Map<int, ScheduledBlockNotification> scheduled = {};
-
-  @override
-  Future<void> initialize() async {
-    initializeCalls++;
-  }
-
-  @override
-  Future<void> cancelAll() async {
-    cancelAllCalls++;
-    scheduled.clear();
-  }
-
-  @override
-  Future<void> cancel(int id) async {
-    scheduled.remove(id);
-  }
-
-  @override
-  Future<void> schedule(ScheduledBlockNotification notification) async {
-    scheduled[notification.id] = notification;
-  }
-}
+import '../../fakes.dart';
 
 void main() {
   late AppDatabase db;
   late DriftGoalRepository goalRepo;
   late DriftTimeBlockRepository blockRepo;
-  late _RecordingNotificationClient client;
+  late FakeLocalNotificationClient client;
   late DateTime now;
   late BlockNotificationScheduler scheduler;
 
@@ -46,7 +21,7 @@ void main() {
     now = DateTime.utc(2026, 11, 30, 8, 0);
     goalRepo = DriftGoalRepository(db, clock: () => now);
     blockRepo = DriftTimeBlockRepository(db, clock: () => now);
-    client = _RecordingNotificationClient();
+    client = FakeLocalNotificationClient();
     scheduler = BlockNotificationScheduler(db, client, clock: () => now);
   });
 
@@ -97,7 +72,6 @@ void main() {
       await scheduler.rescheduleAll();
 
       expect(client.initializeCalls, 1);
-      expect(client.cancelAllCalls, 1);
       expect(client.scheduled.values, hasLength(1));
       final scheduled = client.scheduled.values.single;
       expect(scheduled.blockId, futureBlock.id);
@@ -165,6 +139,36 @@ void main() {
       await blockRepo.delete(block.id);
       await scheduler.rescheduleAll();
       expect(client.scheduled, isEmpty);
+    },
+  );
+
+  test(
+    'rescheduling blocks preserves scheduled habit reminder notifications (Phase 2 T5 regression)',
+    () async {
+      await client.scheduleHabit(
+        ScheduledHabitNotification(
+          id: 0x40000001,
+          habitId: 'habit-1',
+          date: '2026-11-30',
+          title: 'Meditar',
+          body: 'Hábito · 5 veces por semana',
+          scheduledAt: DateTime.utc(2026, 11, 30, 9, 0),
+        ),
+      );
+
+      final day = DateTime.utc(2026, 11, 30);
+      await blockRepo.upsert(
+        date: day,
+        startAt: DateTime.utc(2026, 11, 30, 14, 0),
+        endAt: DateTime.utc(2026, 11, 30, 15, 0),
+        kind: TimeBlockKind.protected,
+        protectedKind: ProtectedBlockKind.rest,
+        title: 'Descanso',
+      );
+      await scheduler.rescheduleAll();
+
+      expect(client.scheduled.values.map((b) => b.title), ['Descanso']);
+      expect(client.scheduledHabits.values.map((h) => h.title), ['Meditar']);
     },
   );
 }

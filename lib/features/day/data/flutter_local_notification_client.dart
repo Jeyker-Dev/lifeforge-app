@@ -16,16 +16,21 @@ class FlutterLocalNotificationClient implements LocalNotificationClient {
   static bool get _isFlutterTest =>
       !kIsWeb && Platform.environment.containsKey('FLUTTER_TEST');
 
-  static const _channelId = 'block_start';
-  static const _channelName = 'Inicio de bloques';
-  static const _channelDescription =
-      'Avisos locales al empezar un bloque planificado.';
-
-  static const _details = NotificationDetails(
+  static const _blockDetails = NotificationDetails(
     android: AndroidNotificationDetails(
-      _channelId,
-      _channelName,
-      channelDescription: _channelDescription,
+      'block_start',
+      'Inicio de bloques',
+      channelDescription: 'Avisos locales al empezar un bloque planificado.',
+      importance: Importance.high,
+      priority: Priority.high,
+    ),
+  );
+
+  static const _habitDetails = NotificationDetails(
+    android: AndroidNotificationDetails(
+      'habit_reminder',
+      'Recordatorios de hábitos',
+      channelDescription: 'Avisos locales para hábitos diarios sin registro.',
       importance: Importance.high,
       priority: Priority.high,
     ),
@@ -56,32 +61,59 @@ class FlutterLocalNotificationClient implements LocalNotificationClient {
   }
 
   @override
-  Future<void> schedule(ScheduledBlockNotification notification) async {
-    if (_isFlutterTest) return;
-    final scheduledDate = tz.TZDateTime.from(
-      notification.scheduledAt.toUtc(),
-      tz.UTC,
-    );
-    try {
-      await _plugin.zonedSchedule(
+  Future<void> schedule(ScheduledBlockNotification notification) =>
+      _zonedSchedule(
         id: notification.id,
         title: notification.title,
         body: notification.body,
-        scheduledDate: scheduledDate,
-        notificationDetails: _details,
-        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        scheduledAt: notification.scheduledAt,
+        details: _blockDetails,
         payload: notification.blockId,
+      );
+
+  @override
+  Future<void> scheduleHabit(
+    ScheduledHabitNotification notification,
+  ) => _zonedSchedule(
+    id: notification.id,
+    title: notification.title,
+    body: notification.body,
+    scheduledAt: notification.scheduledAt,
+    details: _habitDetails,
+    payload:
+        '$habitNotificationPayloadPrefix${notification.habitId}:${notification.date}',
+  );
+
+  Future<void> _zonedSchedule({
+    required int id,
+    required String title,
+    required String body,
+    required DateTime scheduledAt,
+    required NotificationDetails details,
+    required String payload,
+  }) async {
+    if (_isFlutterTest) return;
+    final scheduledDate = tz.TZDateTime.from(scheduledAt.toUtc(), tz.UTC);
+    try {
+      await _plugin.zonedSchedule(
+        id: id,
+        title: title,
+        body: body,
+        scheduledDate: scheduledDate,
+        notificationDetails: details,
+        androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
+        payload: payload,
       );
     } on PlatformException {
       try {
         await _plugin.zonedSchedule(
-          id: notification.id,
-          title: notification.title,
-          body: notification.body,
+          id: id,
+          title: title,
+          body: body,
           scheduledDate: scheduledDate,
-          notificationDetails: _details,
+          notificationDetails: details,
           androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-          payload: notification.blockId,
+          payload: payload,
         );
       } on PlatformException {
         // Ignore if OS rejects scheduling without permission.
@@ -90,6 +122,19 @@ class FlutterLocalNotificationClient implements LocalNotificationClient {
       }
     } on MissingPluginException {
       // Ignore in headless tests.
+    }
+  }
+
+  @override
+  Future<List<PendingLocalNotification>> pendingNotifications() async {
+    if (_isFlutterTest) return const [];
+    try {
+      final pending = await _plugin.pendingNotificationRequests();
+      return [for (final req in pending) (id: req.id, payload: req.payload)];
+    } on MissingPluginException {
+      return const [];
+    } on PlatformException {
+      return const [];
     }
   }
 
