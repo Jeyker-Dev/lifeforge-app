@@ -31,6 +31,12 @@ void main() {
     final actionsRemote = FakeGoalActionsRemote()
       ..putError = const SyncNetworkException()
       ..pullError = const SyncNetworkException();
+    final blocksRemote = FakeTimeBlocksRemote()
+      ..putError = const SyncNetworkException()
+      ..pullError = const SyncNetworkException();
+    final entriesRemote = FakeTimeEntriesRemote()
+      ..putError = const SyncNetworkException()
+      ..pullError = const SyncNetworkException();
 
     await tester.pumpWidget(
       ProviderScope(
@@ -41,6 +47,8 @@ void main() {
           areasRemoteProvider.overrideWithValue(areasRemote),
           goalsRemoteProvider.overrideWithValue(goalsRemote),
           goalActionsRemoteProvider.overrideWithValue(actionsRemote),
+          timeBlocksRemoteProvider.overrideWithValue(blocksRemote),
+          timeEntriesRemoteProvider.overrideWithValue(entriesRemote),
           connectivityStreamProvider.overrideWith(
             (ref) => const Stream.empty(),
           ),
@@ -51,7 +59,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('bottom NavigationBar switches between Hoy and Metas', (
+  testWidgets('bottom NavigationBar switches between Hoy, Metas, and Semana', (
     tester,
   ) async {
     final db = AppDatabase(NativeDatabase.memory());
@@ -71,6 +79,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Aún no tienes metas'), findsOneWidget);
+
+    await tester.tap(
+      find.descendant(
+        of: find.byType(NavigationBar),
+        matching: find.text('Semana'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('BALANCE SEMANAL'), findsOneWidget);
+    expect(find.text('POR ÁREA'), findsOneWidget);
+    expect(find.text('POR META'), findsOneWidget);
 
     await tester.tap(
       find.descendant(
@@ -104,12 +124,15 @@ void main() {
   });
 
   testWidgets(
-    'home areas screen (create, rename, color, delete) works in shell',
+    'areas screen (create, rename, color, delete) works via Áreas button in shell',
     (tester) async {
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
 
       await pumpSignedInApp(tester, db);
+
+      await tester.tap(find.byTooltip('Áreas'));
+      await tester.pumpAndSettle();
 
       // Create
       await tester.tap(find.byTooltip('Nueva área'));
@@ -149,7 +172,7 @@ void main() {
       await tester.tap(find.widgetWithText(FilledButton, 'Eliminar'));
       await tester.pumpAndSettle();
       expect(find.text('Bienestar'), findsNothing);
-      expect(find.text('Tu día se forja aquí.'), findsOneWidget);
+      expect(find.text('Aún no tienes áreas.'), findsOneWidget);
     },
   );
 

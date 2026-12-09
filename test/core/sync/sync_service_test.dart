@@ -6,11 +6,17 @@ import 'package:lifeforge/core/db/app_database.dart';
 import 'package:lifeforge/core/sync/sync_service.dart';
 import 'package:lifeforge/features/areas/data/areas_remote.dart';
 import 'package:lifeforge/features/areas/data/drift_area_repository.dart';
+import 'package:lifeforge/features/day/data/drift_time_block_repository.dart';
+import 'package:lifeforge/features/day/data/time_blocks_remote.dart';
+import 'package:lifeforge/features/day/domain/block_notification_scheduler.dart';
+import 'package:lifeforge/features/day/domain/time_block.dart';
 import 'package:lifeforge/features/goals/data/drift_goal_action_repository.dart';
 import 'package:lifeforge/features/goals/data/drift_goal_repository.dart';
 import 'package:lifeforge/features/goals/data/goal_actions_remote.dart';
 import 'package:lifeforge/features/goals/data/goals_remote.dart';
 import 'package:lifeforge/features/goals/domain/goal_action.dart';
+import 'package:lifeforge/features/tracking/data/drift_time_entry_repository.dart';
+import 'package:lifeforge/features/tracking/data/time_entries_remote.dart';
 
 import '../../fakes.dart';
 
@@ -625,6 +631,54 @@ void main() {
         expect(validLocal.serverUpdatedAt, DateTime.utc(2026, 11, 24, 12, 5));
       },
     );
+
+    test(
+      'pushes null metric fields to outbox payload and pulls RemoteGoal with null metrics',
+      () async {
+        final localNoMetric = await goalRepo.upsert(
+          areaId: 'area-1',
+          title: 'Conseguir un segundo trabajo',
+          weeklyHoursTarget: 6,
+        );
+
+        final pulledRemote = RemoteGoal.fromJson({
+          'id': 'remote-no-metric',
+          'area_id': 'area-1',
+          'title': 'Dormir mejor',
+          'why': null,
+          'target_date': null,
+          'metric_current': null,
+          'metric_target': null,
+          'metric_unit': null,
+          'weekly_hours_target': 7,
+          'status': 'active',
+          'updated_at': '2026-11-25T12:00:00.000Z',
+          'deleted_at': null,
+          'server_updated_at': '2026-11-25T12:00:01.000Z',
+        });
+        goalsRemote.pullResponseGoals = [pulledRemote];
+
+        await fullSync.syncAll();
+
+        expect(goalsRemote.pushed, hasLength(1));
+        final pushedJson = goalsRemote.pushed.single.toJson();
+        expect(pushedJson['metric_current'], isNull);
+        expect(pushedJson['metric_target'], isNull);
+        expect(pushedJson['metric_unit'], isNull);
+
+        final allGoals = await goalRepo.watchByArea('area-1').first;
+        final byId = {for (final g in allGoals) g.id: g};
+        expect(byId[localNoMetric.id]!.metricCurrent, isNull);
+        expect(byId[localNoMetric.id]!.metricTarget, isNull);
+        expect(byId[localNoMetric.id]!.metricUnit, isNull);
+        expect(byId[localNoMetric.id]!.pendingSync, isFalse);
+
+        expect(byId['remote-no-metric']!.title, 'Dormir mejor');
+        expect(byId['remote-no-metric']!.metricCurrent, isNull);
+        expect(byId['remote-no-metric']!.metricTarget, isNull);
+        expect(byId['remote-no-metric']!.metricUnit, isNull);
+      },
+    );
   });
 
   group('default life areas seeding (A3)', () {
@@ -726,5 +780,402 @@ void main() {
       expect(areas, hasLength(5));
       expect(remote.pushed, hasLength(5));
     });
+  });
+
+  group('Phase 2 sync (time_blocks and time_entries, S7)', () {
+    late DriftGoalRepository goalRepo;
+    late DriftGoalActionRepository actionRepo;
+    late DriftTimeBlockRepository blockRepo;
+    late DriftTimeEntryRepository entryRepo;
+    late FakeGoalsRemote goalsRemote;
+    late FakeGoalActionsRemote actionsRemote;
+    late FakeTimeBlocksRemote blocksRemote;
+    late FakeTimeEntriesRemote entriesRemote;
+    late SyncService fullSync;
+    int seq = 0;
+
+    setUp(() {
+      seq = 0;
+      goalRepo = DriftGoalRepository(
+        db,
+        clock: () => now,
+        idGenerator: () => 'goal-${++seq}',
+      );
+      actionRepo = DriftGoalActionRepository(
+        db,
+        clock: () => now,
+        idGenerator: () => 'action-${++seq}',
+      );
+      blockRepo = DriftTimeBlockRepository(
+        db,
+        clock: () => now,
+        idGenerator: () => 'block-${++seq}',
+      );
+      entryRepo = DriftTimeEntryRepository(
+        db,
+        clock: () => now,
+        idGenerator: () => 'entry-${++seq}',
+      );
+      goalsRemote = FakeGoalsRemote();
+      actionsRemote = FakeGoalActionsRemote();
+      blocksRemote = FakeTimeBlocksRemote();
+      entriesRemote = FakeTimeEntriesRemote();
+      fullSync = SyncService(
+        db,
+        remote,
+        goalsRemote: goalsRemote,
+        goalActionsRemote: actionsRemote,
+        timeBlocksRemote: blocksRemote,
+        timeEntriesRemote: entriesRemote,
+      );
+    });
+
+    test(
+      'pushes and pulls in exact order areas -> goals -> goal_actions -> time_blocks -> time_entries',
+      () async {
+        final log = <String>[];
+        remote.onPut = (p) {
+          log.add('push:area:${p.id}');
+          return RemoteArea(
+            id: p.id,
+            name: p.name,
+            color: p.color,
+            position: p.position,
+            updatedAt: p.updatedAt,
+            deletedAt: p.deletedAt,
+            serverUpdatedAt: '2026-11-24T12:05:00.000Z',
+          );
+        };
+        goalsRemote.onPut = (p) {
+          log.add('push:goal:${p.id}');
+          return RemoteGoal(
+            id: p.id,
+            areaId: p.areaId,
+            title: p.title,
+            why: p.why,
+            targetDate: p.targetDate,
+            metricCurrent: p.metricCurrent,
+            metricTarget: p.metricTarget,
+            metricUnit: p.metricUnit,
+            weeklyHoursTarget: p.weeklyHoursTarget,
+            status: p.status,
+            updatedAt: p.updatedAt,
+            deletedAt: p.deletedAt,
+            serverUpdatedAt: '2026-11-24T12:05:00.000Z',
+          );
+        };
+        actionsRemote.onPut = (p) {
+          log.add('push:action:${p.id}');
+          return RemoteGoalAction(
+            id: p.id,
+            goalId: p.goalId,
+            title: p.title,
+            kind: p.kind,
+            done: p.done,
+            position: p.position,
+            updatedAt: p.updatedAt,
+            deletedAt: p.deletedAt,
+            serverUpdatedAt: '2026-11-24T12:05:00.000Z',
+          );
+        };
+        blocksRemote.onPut = (p) {
+          log.add('push:block:${p.id}');
+          return RemoteTimeBlock(
+            id: p.id,
+            date: p.date,
+            startAt: p.startAt,
+            endAt: p.endAt,
+            kind: p.kind,
+            goalId: p.goalId,
+            goalActionId: p.goalActionId,
+            protectedKind: p.protectedKind,
+            title: p.title,
+            note: p.note,
+            updatedAt: p.updatedAt,
+            deletedAt: p.deletedAt,
+            serverUpdatedAt: '2026-11-24T12:05:00.000Z',
+          );
+        };
+        entriesRemote.onPut = (p) {
+          log.add('push:entry:${p.id}');
+          return RemoteTimeEntry(
+            id: p.id,
+            startedAt: p.startedAt,
+            endedAt: p.endedAt,
+            goalId: p.goalId,
+            blockId: p.blockId,
+            updatedAt: p.updatedAt,
+            deletedAt: p.deletedAt,
+            serverUpdatedAt: '2026-11-24T12:05:00.000Z',
+          );
+        };
+        remote.onPull = (_) => log.add('pull:area');
+        goalsRemote.onPull = (_) => log.add('pull:goal');
+        actionsRemote.onPull = (_) => log.add('pull:action');
+        blocksRemote.onPull = (_) => log.add('pull:block');
+        entriesRemote.onPull = (_) => log.add('pull:entry');
+
+        final area = await repo.create(name: 'Carrera', color: '#D4A373');
+        final goal = await goalRepo.upsert(
+          areaId: area.id,
+          title: 'Ship Phase 2',
+          metricCurrent: 0,
+          metricTarget: 6,
+          metricUnit: 'tasks',
+          weeklyHoursTarget: 8,
+        );
+        final action = await actionRepo.upsert(
+          goalId: goal.id,
+          title: 'Sync',
+          kind: GoalActionKind.task,
+        );
+        final block = await blockRepo.upsert(
+          date: DateTime.utc(2026, 11, 28),
+          startAt: DateTime.utc(2026, 11, 28, 9),
+          endAt: DateTime.utc(2026, 11, 28, 10),
+          kind: TimeBlockKind.goal,
+          goalId: goal.id,
+          goalActionId: action.id,
+          title: 'Deep work',
+        );
+        final entry = await entryRepo.create(
+          startedAt: DateTime.utc(2026, 11, 28, 9),
+          endedAt: DateTime.utc(2026, 11, 28, 9, 45),
+          goalId: goal.id,
+          blockId: block.id,
+        );
+
+        // Re-enqueue in reverse order to prove SyncService enforces entity order.
+        await db.delete(db.syncOutbox).go();
+        for (final pair in [
+          (DriftTimeEntryRepository.entityName, entry.id),
+          (DriftTimeBlockRepository.entityName, block.id),
+          (DriftGoalActionRepository.entityName, action.id),
+          (DriftGoalRepository.entityName, goal.id),
+          (DriftAreaRepository.entityName, area.id),
+        ]) {
+          await db.enqueueOutbox(
+            entity: pair.$1,
+            entityId: pair.$2,
+            createdAt: now.toIso8601String(),
+          );
+        }
+
+        await fullSync.syncAll();
+
+        expect(log, [
+          'push:area:${area.id}',
+          'push:goal:${goal.id}',
+          'push:action:${action.id}',
+          'push:block:${block.id}',
+          'push:entry:${entry.id}',
+          'pull:area',
+          'pull:goal',
+          'pull:action',
+          'pull:block',
+          'pull:entry',
+        ]);
+        expect(await db.select(db.syncOutbox).get(), isEmpty);
+      },
+    );
+
+    test(
+      'stores and reuses separate cursors for time_blocks and time_entries',
+      () async {
+        remote.nextCursor = 'a-1';
+        goalsRemote.nextCursor = 'g-1';
+        actionsRemote.nextCursor = 'ga-1';
+        blocksRemote.nextCursor = 'tb-1';
+        entriesRemote.nextCursor = 'te-1';
+        await fullSync.syncAll();
+
+        blocksRemote.nextCursor = 'tb-2';
+        entriesRemote.nextCursor = 'te-2';
+        await fullSync.syncAll();
+
+        expect(blocksRemote.pulledSince, [null, 'tb-1']);
+        expect(entriesRemote.pulledSince, [null, 'te-1']);
+      },
+    );
+
+    test('time_blocks pull applies last-edit-wins and soft-deletes', () async {
+      final day = DateTime.utc(2026, 11, 28);
+      final block = await blockRepo.upsert(
+        date: day,
+        startAt: DateTime.utc(2026, 11, 28, 9),
+        endAt: DateTime.utc(2026, 11, 28, 10),
+        kind: TimeBlockKind.protected,
+        protectedKind: ProtectedBlockKind.rest,
+        title: 'Local',
+      );
+      await fullSync.syncAll();
+
+      final tie = now.toIso8601String();
+      blocksRemote.pullResponseBlocks = [
+        RemoteTimeBlock(
+          id: block.id,
+          date: '2026-11-28',
+          startAt: '2026-11-28T09:00:00.000Z',
+          endAt: '2026-11-28T10:00:00.000Z',
+          kind: 'protected',
+          goalId: null,
+          goalActionId: null,
+          protectedKind: 'rest',
+          title: 'Server tie',
+          note: null,
+          updatedAt: tie,
+          deletedAt: null,
+          serverUpdatedAt: '2026-11-28T12:10:00.000Z',
+        ),
+      ];
+      await fullSync.syncAll();
+      expect((await blockRepo.watchByDate(day).first).single.title, 'Local');
+
+      final newer = now.add(const Duration(minutes: 5)).toIso8601String();
+      blocksRemote.pullResponseBlocks = [
+        RemoteTimeBlock(
+          id: block.id,
+          date: '2026-11-28',
+          startAt: '2026-11-28T09:00:00.000Z',
+          endAt: '2026-11-28T10:00:00.000Z',
+          kind: 'protected',
+          goalId: null,
+          goalActionId: null,
+          protectedKind: 'rest',
+          title: 'Local',
+          note: null,
+          updatedAt: newer,
+          deletedAt: newer,
+          serverUpdatedAt: '2026-11-28T12:15:00.000Z',
+        ),
+      ];
+      await fullSync.syncAll();
+      expect(await blockRepo.watchByDate(day).first, isEmpty);
+    });
+
+    test(
+      'time_entries pull inserts new entries, applies tombstones, and preserves immutability',
+      () async {
+        final local = await entryRepo.create(
+          startedAt: DateTime.utc(2026, 11, 28, 9),
+          endedAt: DateTime.utc(2026, 11, 28, 9, 30),
+        );
+        await fullSync.syncAll();
+
+        // Pull a brand new remote entry + a tombstone for the local entry.
+        entriesRemote.pullResponseEntries = [
+          const RemoteTimeEntry(
+            id: 'remote-entry-1',
+            startedAt: '2026-11-28T10:00:00.000Z',
+            endedAt: '2026-11-28T10:45:00.000Z',
+            goalId: null,
+            blockId: null,
+            updatedAt: '2026-11-28T10:45:00.000Z',
+            deletedAt: null,
+            serverUpdatedAt: '2026-11-28T10:46:00.000Z',
+          ),
+          RemoteTimeEntry(
+            id: local.id,
+            startedAt: '2026-11-28T09:00:00.000Z',
+            endedAt: '2026-11-28T09:30:00.000Z',
+            goalId: null,
+            blockId: null,
+            updatedAt: now.toIso8601String(),
+            deletedAt: now.toIso8601String(),
+            serverUpdatedAt: '2026-11-28T12:10:00.000Z',
+          ),
+        ];
+        await fullSync.syncAll();
+
+        final active = await entryRepo.watchAll().first;
+        expect(active.map((e) => e.id), ['remote-entry-1']);
+
+        // A stale active remote copy must never un-delete a locally deleted entry.
+        entriesRemote.pullResponseEntries = [
+          RemoteTimeEntry(
+            id: local.id,
+            startedAt: '2026-11-28T09:00:00.000Z',
+            endedAt: '2026-11-28T09:30:00.000Z',
+            goalId: null,
+            blockId: null,
+            updatedAt: now.add(const Duration(minutes: 10)).toIso8601String(),
+            deletedAt: null,
+            serverUpdatedAt: '2026-11-28T12:20:00.000Z',
+          ),
+        ];
+        await fullSync.syncAll();
+        expect((await entryRepo.watchAll().first).map((e) => e.id), [
+          'remote-entry-1',
+        ]);
+      },
+    );
+
+    test(
+      'time_blocks pull reschedules local notifications on remote create, edit, and delete (S5)',
+      () async {
+        final notifClient = FakeLocalNotificationClient();
+        final scheduler = BlockNotificationScheduler(
+          db,
+          notifClient,
+          clock: () => now,
+        );
+        final syncWithNotifs = SyncService(
+          db,
+          remote,
+          goalsRemote: goalsRemote,
+          goalActionsRemote: actionsRemote,
+          timeBlocksRemote: blocksRemote,
+          timeEntriesRemote: entriesRemote,
+          onTimeBlocksPulled: scheduler.rescheduleAll,
+        );
+
+        final tFuture = now.add(const Duration(hours: 2)).toIso8601String();
+        final tFutureEnd = now.add(const Duration(hours: 3)).toIso8601String();
+        blocksRemote.pullResponseBlocks = [
+          RemoteTimeBlock(
+            id: 'remote-block-1',
+            date: '2026-11-24',
+            startAt: tFuture,
+            endAt: tFutureEnd,
+            kind: 'protected',
+            goalId: null,
+            goalActionId: null,
+            protectedKind: 'rest',
+            title: 'Descanso remoto',
+            note: null,
+            updatedAt: now.toIso8601String(),
+            deletedAt: null,
+            serverUpdatedAt: '2026-11-24T12:05:00.000Z',
+          ),
+        ];
+
+        await syncWithNotifs.syncAll();
+        expect(notifClient.scheduled.values, hasLength(1));
+        expect(notifClient.scheduled.values.single.title, 'Descanso remoto');
+
+        // Remote soft-delete cancels the notification on pull.
+        final delAt = now.add(const Duration(minutes: 5)).toIso8601String();
+        blocksRemote.pullResponseBlocks = [
+          RemoteTimeBlock(
+            id: 'remote-block-1',
+            date: '2026-11-24',
+            startAt: tFuture,
+            endAt: tFutureEnd,
+            kind: 'protected',
+            goalId: null,
+            goalActionId: null,
+            protectedKind: 'rest',
+            title: 'Descanso remoto',
+            note: null,
+            updatedAt: delAt,
+            deletedAt: delAt,
+            serverUpdatedAt: '2026-11-24T12:10:00.000Z',
+          ),
+        ];
+
+        await syncWithNotifs.syncAll();
+        expect(notifClient.scheduled, isEmpty);
+      },
+    );
   });
 }

@@ -2,10 +2,13 @@ import 'package:drift/drift.dart' hide isNull, isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lifeforge/core/db/app_database.dart';
+import 'package:lifeforge/features/day/data/drift_time_block_repository.dart';
+import 'package:lifeforge/features/day/domain/time_block.dart';
 import 'package:lifeforge/features/goals/data/drift_goal_action_repository.dart';
 import 'package:lifeforge/features/goals/data/drift_goal_repository.dart';
 import 'package:lifeforge/features/goals/domain/goal.dart';
 import 'package:lifeforge/features/goals/domain/goal_action.dart';
+import 'package:lifeforge/features/tracking/data/drift_time_entry_repository.dart';
 
 void main() {
   late AppDatabase db;
@@ -266,6 +269,201 @@ void main() {
           ('goal_action', a2.id),
         ]),
       );
+    },
+  );
+
+  test(
+    'delete soft-deletes future time blocks in the same transaction and keeps past blocks and time entries (S7)',
+    () async {
+      int blockSeq = 0;
+      int entrySeq = 0;
+      final blockRepo = DriftTimeBlockRepository(
+        db,
+        clock: () => now,
+        idGenerator: () => 'block-${++blockSeq}',
+      );
+      final entryRepo = DriftTimeEntryRepository(
+        db,
+        clock: () => now,
+        idGenerator: () => 'entry-${++entrySeq}',
+      );
+
+      final goal = await goalRepo.upsert(
+        areaId: 'area-1',
+        title: 'Target goal',
+        metricCurrent: 0,
+        metricTarget: 5,
+        metricUnit: 'tasks',
+        weeklyHoursTarget: 5,
+      );
+      final otherGoal = await goalRepo.upsert(
+        areaId: 'area-1',
+        title: 'Other goal',
+        metricCurrent: 0,
+        metricTarget: 5,
+        metricUnit: 'tasks',
+        weeklyHoursTarget: 5,
+      );
+
+      final deleteTime = DateTime.utc(2026, 11, 25, 12, 30);
+      final day = DateTime.utc(2026, 11, 25);
+
+      final pastBlock = await blockRepo.upsert(
+        date: day,
+        startAt: DateTime.utc(2026, 11, 25, 10),
+        endAt: DateTime.utc(2026, 11, 25, 11),
+        kind: TimeBlockKind.goal,
+        goalId: goal.id,
+        title: 'Past',
+      );
+      final boundaryBlock = await blockRepo.upsert(
+        date: day,
+        startAt: deleteTime,
+        endAt: DateTime.utc(2026, 11, 25, 13),
+        kind: TimeBlockKind.goal,
+        goalId: goal.id,
+        title: 'Starting now',
+      );
+      final futureBlock1 = await blockRepo.upsert(
+        date: day,
+        startAt: DateTime.utc(2026, 11, 25, 14),
+        endAt: DateTime.utc(2026, 11, 25, 15),
+        kind: TimeBlockKind.goal,
+        goalId: goal.id,
+        title: 'Future 1',
+      );
+      final futureBlock2 = await blockRepo.upsert(
+        date: day,
+        startAt: DateTime.utc(2026, 11, 25, 16),
+        endAt: DateTime.utc(2026, 11, 25, 17),
+        kind: TimeBlockKind.goal,
+        goalId: goal.id,
+        title: 'Future 2',
+      );
+      final alreadyDeletedFuture = await blockRepo.upsert(
+        date: day,
+        startAt: DateTime.utc(2026, 11, 25, 18),
+        endAt: DateTime.utc(2026, 11, 25, 19),
+        kind: TimeBlockKind.goal,
+        goalId: goal.id,
+        title: 'Already deleted',
+      );
+      final earlierDel = DateTime.utc(2026, 11, 25, 12, 10);
+      now = earlierDel;
+      await blockRepo.delete(alreadyDeletedFuture.id);
+
+      final otherGoalFuture = await blockRepo.upsert(
+        date: day,
+        startAt: DateTime.utc(2026, 11, 25, 19),
+        endAt: DateTime.utc(2026, 11, 25, 20),
+        kind: TimeBlockKind.goal,
+        goalId: otherGoal.id,
+        title: 'Other goal future',
+      );
+      final protectedFuture = await blockRepo.upsert(
+        date: day,
+        startAt: DateTime.utc(2026, 11, 25, 20),
+        endAt: DateTime.utc(2026, 11, 25, 21),
+        kind: TimeBlockKind.protected,
+        protectedKind: ProtectedBlockKind.rest,
+        title: 'Protected future',
+      );
+
+      final entry = await entryRepo.create(
+        startedAt: DateTime.utc(2026, 11, 25, 10),
+        endedAt: DateTime.utc(2026, 11, 25, 10, 45),
+        goalId: goal.id,
+        blockId: pastBlock.id,
+      );
+
+      await db.delete(db.syncOutbox).go();
+      now = deleteTime;
+      await goalRepo.delete(goal.id);
+
+      final blockRows = {
+        for (final r in await db.select(db.timeBlocks).get()) r.id: r,
+      };
+      expect(blockRows[pastBlock.id]!.deletedAt, isNull);
+      expect(blockRows[boundaryBlock.id]!.deletedAt, isNull);
+      expect(
+        blockRows[futureBlock1.id]!.deletedAt,
+        deleteTime.toIso8601String(),
+      );
+      expect(
+        blockRows[futureBlock2.id]!.deletedAt,
+        deleteTime.toIso8601String(),
+      );
+      expect(
+        blockRows[alreadyDeletedFuture.id]!.deletedAt,
+        earlierDel.toIso8601String(),
+      );
+      expect(blockRows[otherGoalFuture.id]!.deletedAt, isNull);
+      expect(blockRows[protectedFuture.id]!.deletedAt, isNull);
+
+      expect((await entryRepo.watchAll().first).single.id, entry.id);
+
+      final outbox = await db.select(db.syncOutbox).get();
+      expect(
+        outbox.map((e) => (e.entity, e.entityId)),
+        unorderedEquals([
+          ('goal', goal.id),
+          ('time_block', futureBlock1.id),
+          ('time_block', futureBlock2.id),
+        ]),
+      );
+    },
+  );
+
+  test(
+    'upsert creates and updates goal without metric fields and can add or clear metrics',
+    () async {
+      final created = await goalRepo.upsert(
+        areaId: 'area-1',
+        title: 'Conseguir un segundo trabajo',
+        weeklyHoursTarget: 6,
+      );
+
+      expect(created.metricCurrent, isNull);
+      expect(created.metricTarget, isNull);
+      expect(created.metricUnit, isNull);
+      expect(created.hasMetric, isFalse);
+
+      final watched = await goalRepo.watchAll().first;
+      expect(watched.single, created);
+
+      final outbox = await db.select(db.syncOutbox).get();
+      expect(outbox, hasLength(1));
+      expect(outbox.single.entity, 'goal');
+
+      now = now.add(const Duration(minutes: 2));
+      final withMetric = await goalRepo.upsert(
+        id: created.id,
+        areaId: 'area-1',
+        title: 'Conseguir un segundo trabajo',
+        metricCurrent: 1,
+        metricTarget: 5,
+        metricUnit: 'entrevistas',
+        weeklyHoursTarget: 6,
+      );
+      expect(withMetric.hasMetric, isTrue);
+      expect(withMetric.metricCurrent, 1);
+      expect(withMetric.metricTarget, 5);
+      expect(withMetric.metricUnit, 'entrevistas');
+
+      now = now.add(const Duration(minutes: 2));
+      final cleared = await goalRepo.upsert(
+        id: created.id,
+        areaId: 'area-1',
+        title: 'Conseguir un segundo trabajo',
+        weeklyHoursTarget: 6,
+      );
+      expect(cleared.hasMetric, isFalse);
+      expect(cleared.metricCurrent, isNull);
+      expect(cleared.metricTarget, isNull);
+      expect(cleared.metricUnit, isNull);
+
+      final persisted = (await goalRepo.watchAll().first).single;
+      expect(persisted, cleared);
     },
   );
 }

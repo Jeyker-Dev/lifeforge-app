@@ -9,6 +9,9 @@ abstract interface class GoalActionRepository {
   /// [GoalAction.position].
   Stream<List<GoalAction>> watchByGoal(String goalId);
 
+  /// Watches `(done, total)` active action counts keyed by `goal_id`.
+  Stream<Map<String, ({int done, int total})>> watchCountsByGoal();
+
   /// Creates or updates a goal action and records a sync outbox entry.
   ///
   /// When [id] is omitted, a new client UUID is generated. When [position] is

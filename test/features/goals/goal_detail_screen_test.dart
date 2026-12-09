@@ -11,6 +11,7 @@ import 'package:lifeforge/features/areas/data/drift_area_repository.dart';
 import 'package:lifeforge/features/goals/data/drift_goal_action_repository.dart';
 import 'package:lifeforge/features/goals/data/drift_goal_repository.dart';
 import 'package:lifeforge/features/goals/domain/goal.dart';
+import 'package:lifeforge/features/goals/domain/goal_action.dart';
 import 'package:lifeforge/features/goals/presentation/goal_detail_screen.dart';
 
 import '../../fakes.dart';
@@ -353,6 +354,101 @@ void main() {
       expect(find.text('Activa'), findsOneWidget);
       savedGoal = (await goalRepo.watchAll().first).single;
       expect(savedGoal.status, GoalStatus.active);
+    },
+  );
+
+  testWidgets(
+    'goal without metric hides progress bar and Registrar avance when it has no actions',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final areaRepo = DriftAreaRepository(db);
+      final goalRepo = DriftGoalRepository(db);
+
+      final carrera = await areaRepo.create(name: 'Carrera', color: '#D4A373');
+      final goal = await goalRepo.upsert(
+        areaId: carrera.id,
+        title: 'Conseguir un segundo trabajo',
+        weeklyHoursTarget: 6,
+      );
+
+      await pumpDetail(tester, db, goal.id);
+
+      expect(find.text('Conseguir un segundo trabajo'), findsOneWidget);
+      expect(find.text('6 h por semana'), findsOneWidget);
+      expect(find.text('Aún no hay acciones en este plan.'), findsOneWidget);
+      expect(find.byType(LinearProgressIndicator), findsNothing);
+      expect(find.text('Registrar avance'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'goal without metric shows actions done over total actions and updates reactively without Registrar avance',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      final areaRepo = DriftAreaRepository(db);
+      final goalRepo = DriftGoalRepository(db);
+      final actionRepo = DriftGoalActionRepository(db);
+
+      final carrera = await areaRepo.create(name: 'Carrera', color: '#D4A373');
+      final goal = await goalRepo.upsert(
+        areaId: carrera.id,
+        title: 'Conseguir un segundo trabajo',
+        weeklyHoursTarget: 6,
+      );
+      await actionRepo.upsert(
+        goalId: goal.id,
+        title: 'Actualizar CV',
+        kind: GoalActionKind.task,
+      );
+      await actionRepo.upsert(
+        goalId: goal.id,
+        title: 'Postular a 5 vacantes',
+        kind: GoalActionKind.milestone,
+      );
+
+      await pumpDetail(tester, db, goal.id);
+
+      expect(find.text('0 de 2 acciones'), findsOneWidget);
+      expect(find.text('0%'), findsOneWidget);
+      expect(find.text('Registrar avance'), findsNothing);
+      var bar = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator),
+      );
+      expect(bar.value, 0.0);
+
+      await tester.tap(find.byType(Checkbox).first);
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 de 2 acciones'), findsOneWidget);
+      expect(find.text('50%'), findsOneWidget);
+      bar = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator),
+      );
+      expect(bar.value, 0.5);
+
+      await tester.tap(find.byType(Checkbox).last);
+      await tester.pumpAndSettle();
+
+      expect(find.text('2 de 2 acciones'), findsOneWidget);
+      expect(find.text('100%'), findsOneWidget);
+      bar = tester.widget<LinearProgressIndicator>(
+        find.byType(LinearProgressIndicator),
+      );
+      expect(bar.value, 1.0);
+
+      // Toggling status keeps null metric fields intact.
+      await tester.tap(find.byTooltip('Opciones de meta'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Marcar cumplida'));
+      await tester.pumpAndSettle();
+
+      final saved = (await goalRepo.watchAll().first).single;
+      expect(saved.status, GoalStatus.completed);
+      expect(saved.metricCurrent, isNull);
+      expect(saved.metricTarget, isNull);
+      expect(saved.metricUnit, isNull);
     },
   );
 }

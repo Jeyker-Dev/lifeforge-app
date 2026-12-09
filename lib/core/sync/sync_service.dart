@@ -4,16 +4,20 @@ import '../../features/areas/data/areas_remote.dart';
 import '../../features/areas/data/drift_area_repository.dart';
 import '../../features/areas/domain/area_defaults.dart';
 import '../../features/areas/domain/area_repository.dart';
+import '../../features/day/data/drift_time_block_repository.dart';
+import '../../features/day/data/time_blocks_remote.dart';
 import '../../features/goals/data/drift_goal_action_repository.dart';
 import '../../features/goals/data/drift_goal_repository.dart';
 import '../../features/goals/data/goal_actions_remote.dart';
 import '../../features/goals/data/goals_remote.dart';
+import '../../features/tracking/data/drift_time_entry_repository.dart';
+import '../../features/tracking/data/time_entries_remote.dart';
 import '../db/app_database.dart';
 
 enum _PullOutcome { succeeded, clientError, networkError }
 
-/// Synchronizes local areas, goals, and goal actions with the LifeForge API
-/// using a push-then-pull flow.
+/// Synchronizes local areas, goals, goal actions, time blocks, and time
+/// entries with the LifeForge API using a push-then-pull flow.
 ///
 /// Only one sync runs at a time; concurrent callers share the in-flight run.
 class SyncService {
@@ -22,24 +26,35 @@ class SyncService {
     this._areasRemote, {
     GoalsRemote? goalsRemote,
     GoalActionsRemote? goalActionsRemote,
+    TimeBlocksRemote? timeBlocksRemote,
+    TimeEntriesRemote? timeEntriesRemote,
     AreaRepository? areaRepository,
+    Future<void> Function()? onTimeBlocksPulled,
   }) : _goalsRemote = goalsRemote,
        _goalActionsRemote = goalActionsRemote,
-       _areaRepository = areaRepository ?? DriftAreaRepository(_db);
+       _timeBlocksRemote = timeBlocksRemote,
+       _timeEntriesRemote = timeEntriesRemote,
+       _areaRepository = areaRepository ?? DriftAreaRepository(_db),
+       _onTimeBlocksPulled = onTimeBlocksPulled;
 
   static const _areaEntity = DriftAreaRepository.entityName;
   static const _goalEntity = DriftGoalRepository.entityName;
   static const _goalActionEntity = DriftGoalActionRepository.entityName;
+  static const _timeBlockEntity = DriftTimeBlockRepository.entityName;
+  static const _timeEntryEntity = DriftTimeEntryRepository.entityName;
 
   final AppDatabase _db;
   final AreasRemote _areasRemote;
   final GoalsRemote? _goalsRemote;
   final GoalActionsRemote? _goalActionsRemote;
+  final TimeBlocksRemote? _timeBlocksRemote;
+  final TimeEntriesRemote? _timeEntriesRemote;
   final AreaRepository _areaRepository;
+  final Future<void> Function()? _onTimeBlocksPulled;
   Future<void>? _inFlight;
 
   /// Pushes queued local changes and pulls remote changes in order:
-  /// areas, goals, goal actions.
+  /// areas, goals, goal actions, time blocks, time entries.
   Future<void> syncAll() {
     return _inFlight ??= _run().whenComplete(() => _inFlight = null);
   }
@@ -51,6 +66,8 @@ class SyncService {
     if (!await _pushAreas()) return;
     if (!await _pushGoals()) return;
     if (!await _pushGoalActions()) return;
+    if (!await _pushTimeBlocks()) return;
+    if (!await _pushTimeEntries()) return;
 
     final areaPull = await _pullAreas();
     if (areaPull == _PullOutcome.networkError) return;
@@ -60,7 +77,9 @@ class SyncService {
     }
 
     if (await _pullGoals() == _PullOutcome.networkError) return;
-    await _pullGoalActions();
+    if (await _pullGoalActions() == _PullOutcome.networkError) return;
+    if (await _pullTimeBlocks() == _PullOutcome.networkError) return;
+    await _pullTimeEntries();
   }
 
   Future<bool> _pushAreas() => _pushEntity<AreaRow, RemoteArea>(
@@ -130,6 +149,57 @@ class SyncService {
         ),
       ),
       upsertRemote: _upsertRemoteGoalAction,
+    );
+  }
+
+  Future<bool> _pushTimeBlocks() {
+    final remote = _timeBlocksRemote;
+    if (remote == null) return Future.value(true);
+    return _pushEntity<TimeBlockRow, RemoteTimeBlock>(
+      entity: _timeBlockEntity,
+      findLocal: (id) => (_db.select(
+        _db.timeBlocks,
+      )..where((t) => t.id.equals(id))).getSingleOrNull(),
+      pushRemote: (row) => remote.putTimeBlock(
+        TimeBlockPushPayload(
+          id: row.id,
+          date: row.date,
+          startAt: row.startAt,
+          endAt: row.endAt,
+          kind: row.kind,
+          goalId: row.goalId,
+          goalActionId: row.goalActionId,
+          protectedKind: row.protectedKind,
+          title: row.title,
+          note: row.note,
+          updatedAt: row.updatedAt,
+          deletedAt: row.deletedAt,
+        ),
+      ),
+      upsertRemote: _upsertRemoteTimeBlock,
+    );
+  }
+
+  Future<bool> _pushTimeEntries() {
+    final remote = _timeEntriesRemote;
+    if (remote == null) return Future.value(true);
+    return _pushEntity<TimeEntryRow, RemoteTimeEntry>(
+      entity: _timeEntryEntity,
+      findLocal: (id) => (_db.select(
+        _db.timeEntries,
+      )..where((t) => t.id.equals(id))).getSingleOrNull(),
+      pushRemote: (row) => remote.putTimeEntry(
+        TimeEntryPushPayload(
+          id: row.id,
+          startedAt: row.startedAt,
+          endedAt: row.endedAt,
+          goalId: row.goalId,
+          blockId: row.blockId,
+          updatedAt: row.updatedAt,
+          deletedAt: row.deletedAt,
+        ),
+      ),
+      upsertRemote: _upsertRemoteTimeEntry,
     );
   }
 
@@ -206,6 +276,84 @@ class SyncService {
       },
       upsertRemote: _upsertRemoteGoalAction,
     );
+  }
+
+  Future<_PullOutcome> _pullTimeBlocks() async {
+    final remote = _timeBlocksRemote;
+    if (remote == null) return _PullOutcome.succeeded;
+    var pulledChanges = false;
+    final outcome = await _pullEntity<RemoteTimeBlock>(
+      entity: _timeBlockEntity,
+      pullRemote: (since) async {
+        final response = await remote.pullTimeBlocks(since: since);
+        return (items: response.timeBlocks, cursor: response.cursor);
+      },
+      remoteId: (item) => item.id,
+      remoteUpdatedAt: (item) => item.updatedAt,
+      findLocalUpdatedAt: (id) async {
+        final row = await (_db.select(
+          _db.timeBlocks,
+        )..where((t) => t.id.equals(id))).getSingleOrNull();
+        return row?.updatedAt;
+      },
+      upsertRemote: (item) {
+        pulledChanges = true;
+        return _upsertRemoteTimeBlock(item);
+      },
+    );
+    if (pulledChanges) {
+      await _onTimeBlocksPulled?.call();
+    }
+    return outcome;
+  }
+
+  Future<_PullOutcome> _pullTimeEntries() async {
+    final remote = _timeEntriesRemote;
+    if (remote == null) return _PullOutcome.succeeded;
+
+    final cursorRow = await (_db.select(
+      _db.syncCursors,
+    )..where((t) => t.entity.equals(_timeEntryEntity))).getSingleOrNull();
+
+    final TimeEntriesPullResponse response;
+    try {
+      response = await remote.pullTimeEntries(since: cursorRow?.cursor);
+    } on SyncNetworkException {
+      return _PullOutcome.networkError;
+    } on SyncClientException {
+      return _PullOutcome.clientError;
+    }
+
+    await _db.transaction(() async {
+      final pendingRows = await (_db.select(
+        _db.syncOutbox,
+      )..where((t) => t.entity.equals(_timeEntryEntity))).get();
+      final pendingIds = pendingRows.map((row) => row.entityId).toSet();
+
+      for (final item in response.timeEntries) {
+        if (pendingIds.contains(item.id)) continue;
+        final local = await (_db.select(
+          _db.timeEntries,
+        )..where((t) => t.id.equals(item.id))).getSingleOrNull();
+        if (local == null ||
+            (local.deletedAt == null && item.deletedAt != null)) {
+          await _upsertRemoteTimeEntry(item);
+        }
+      }
+
+      final nextCursor = response.cursor;
+      if (nextCursor != null) {
+        await _db
+            .into(_db.syncCursors)
+            .insertOnConflictUpdate(
+              SyncCursorsCompanion.insert(
+                entity: _timeEntryEntity,
+                cursor: nextCursor,
+              ),
+            );
+      }
+    });
+    return _PullOutcome.succeeded;
   }
 
   /// Pushes outbox entries for [entity] in creation order.
@@ -337,9 +485,9 @@ class SyncService {
             title: goal.title,
             why: Value(goal.why),
             targetDate: Value(goal.targetDate),
-            metricCurrent: goal.metricCurrent,
-            metricTarget: goal.metricTarget,
-            metricUnit: goal.metricUnit,
+            metricCurrent: Value(goal.metricCurrent),
+            metricTarget: Value(goal.metricTarget),
+            metricUnit: Value(goal.metricUnit),
             weeklyHoursTarget: goal.weeklyHoursTarget,
             status: goal.status,
             updatedAt: goal.updatedAt,
@@ -363,6 +511,45 @@ class SyncService {
             updatedAt: action.updatedAt,
             deletedAt: Value(action.deletedAt),
             serverUpdatedAt: Value(action.serverUpdatedAt),
+          ),
+        );
+  }
+
+  Future<void> _upsertRemoteTimeBlock(RemoteTimeBlock block) async {
+    await _db
+        .into(_db.timeBlocks)
+        .insertOnConflictUpdate(
+          TimeBlocksCompanion.insert(
+            id: block.id,
+            date: block.date,
+            startAt: block.startAt,
+            endAt: block.endAt,
+            kind: block.kind,
+            goalId: Value(block.goalId),
+            goalActionId: Value(block.goalActionId),
+            protectedKind: Value(block.protectedKind),
+            title: block.title,
+            note: Value(block.note),
+            updatedAt: block.updatedAt,
+            deletedAt: Value(block.deletedAt),
+            serverUpdatedAt: Value(block.serverUpdatedAt),
+          ),
+        );
+  }
+
+  Future<void> _upsertRemoteTimeEntry(RemoteTimeEntry entry) async {
+    await _db
+        .into(_db.timeEntries)
+        .insertOnConflictUpdate(
+          TimeEntriesCompanion.insert(
+            id: entry.id,
+            startedAt: entry.startedAt,
+            endedAt: entry.endedAt,
+            goalId: Value(entry.goalId),
+            blockId: Value(entry.blockId),
+            updatedAt: entry.updatedAt,
+            deletedAt: Value(entry.deletedAt),
+            serverUpdatedAt: Value(entry.serverUpdatedAt),
           ),
         );
   }

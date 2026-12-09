@@ -2,6 +2,7 @@ import 'package:drift/drift.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../../core/db/app_database.dart';
+import '../../day/data/drift_time_block_repository.dart';
 import '../domain/goal.dart';
 import '../domain/goal_repository.dart';
 import 'drift_goal_action_repository.dart';
@@ -13,9 +14,11 @@ class DriftGoalRepository implements GoalRepository {
     DateTime Function()? clock,
     String Function()? idGenerator,
     void Function()? onWrite,
+    Future<void> Function()? onBlocksChanged,
   }) : _clock = clock ?? _utcNow,
        _idGenerator = idGenerator ?? const Uuid().v4,
-       _onWrite = onWrite;
+       _onWrite = onWrite,
+       _onBlocksChanged = onBlocksChanged;
 
   static const entityName = 'goal';
 
@@ -23,6 +26,7 @@ class DriftGoalRepository implements GoalRepository {
   final DateTime Function() _clock;
   final String Function() _idGenerator;
   final void Function()? _onWrite;
+  final Future<void> Function()? _onBlocksChanged;
 
   static DateTime _utcNow() => DateTime.now().toUtc();
 
@@ -78,9 +82,9 @@ class DriftGoalRepository implements GoalRepository {
     required String title,
     String? why,
     DateTime? targetDate,
-    required double metricCurrent,
-    required double metricTarget,
-    required String metricUnit,
+    double? metricCurrent,
+    double? metricTarget,
+    String? metricUnit,
     required double weeklyHoursTarget,
     GoalStatus status = GoalStatus.active,
   }) async {
@@ -109,9 +113,9 @@ class DriftGoalRepository implements GoalRepository {
                 title: title,
                 why: Value(why),
                 targetDate: Value(targetDateStr),
-                metricCurrent: metricCurrent,
-                metricTarget: metricTarget,
-                metricUnit: metricUnit,
+                metricCurrent: Value(metricCurrent),
+                metricTarget: Value(metricTarget),
+                metricUnit: Value(metricUnit),
                 weeklyHoursTarget: weeklyHoursTarget,
                 status: status.value,
                 updatedAt: nowIso,
@@ -166,8 +170,10 @@ class DriftGoalRepository implements GoalRepository {
 
   @override
   Future<void> delete(String id) async {
-    final nowIso = _nowUtc().toIso8601String();
+    final now = _nowUtc();
+    final nowIso = now.toIso8601String();
     var wrote = false;
+    var cascadedBlocks = false;
     await _db.transaction(() async {
       final count =
           await (_db.update(
@@ -187,24 +193,53 @@ class DriftGoalRepository implements GoalRepository {
       final activeActions = await (_db.select(
         _db.goalActions,
       )..where((t) => t.goalId.equals(id) & t.deletedAt.isNull())).get();
-      if (activeActions.isEmpty) return;
-
-      await (_db.update(
-        _db.goalActions,
-      )..where((t) => t.goalId.equals(id) & t.deletedAt.isNull())).write(
-        GoalActionsCompanion(
-          deletedAt: Value(nowIso),
-          updatedAt: Value(nowIso),
-        ),
-      );
-      for (final action in activeActions) {
-        await _db.enqueueOutbox(
-          entity: DriftGoalActionRepository.entityName,
-          entityId: action.id,
-          createdAt: nowIso,
+      if (activeActions.isNotEmpty) {
+        await (_db.update(
+          _db.goalActions,
+        )..where((t) => t.goalId.equals(id) & t.deletedAt.isNull())).write(
+          GoalActionsCompanion(
+            deletedAt: Value(nowIso),
+            updatedAt: Value(nowIso),
+          ),
         );
+        for (final action in activeActions) {
+          await _db.enqueueOutbox(
+            entity: DriftGoalActionRepository.entityName,
+            entityId: action.id,
+            createdAt: nowIso,
+          );
+        }
+      }
+
+      final activeBlocks = await (_db.select(
+        _db.timeBlocks,
+      )..where((t) => t.goalId.equals(id) & t.deletedAt.isNull())).get();
+      final futureBlockIds = [
+        for (final block in activeBlocks)
+          if (DateTime.parse(block.startAt).toUtc().isAfter(now)) block.id,
+      ];
+      if (futureBlockIds.isNotEmpty) {
+        cascadedBlocks = true;
+        await (_db.update(
+          _db.timeBlocks,
+        )..where((t) => t.id.isIn(futureBlockIds))).write(
+          TimeBlocksCompanion(
+            deletedAt: Value(nowIso),
+            updatedAt: Value(nowIso),
+          ),
+        );
+        for (final blockId in futureBlockIds) {
+          await _db.enqueueOutbox(
+            entity: DriftTimeBlockRepository.entityName,
+            entityId: blockId,
+            createdAt: nowIso,
+          );
+        }
       }
     });
+    if (cascadedBlocks) {
+      await _onBlocksChanged?.call();
+    }
     if (wrote) _onWrite?.call();
   }
 
@@ -218,9 +253,9 @@ class DriftGoalRepository implements GoalRepository {
       title: row.read<String>('title'),
       why: row.readNullable<String>('why'),
       targetDate: targetDate == null ? null : _parseDate(targetDate),
-      metricCurrent: row.read<double>('metric_current'),
-      metricTarget: row.read<double>('metric_target'),
-      metricUnit: row.read<String>('metric_unit'),
+      metricCurrent: row.readNullable<double>('metric_current'),
+      metricTarget: row.readNullable<double>('metric_target'),
+      metricUnit: row.readNullable<String>('metric_unit'),
       weeklyHoursTarget: row.read<double>('weekly_hours_target'),
       status: GoalStatus.fromValue(row.read<String>('status')),
       updatedAt: DateTime.parse(row.read<String>('updated_at')).toUtc(),

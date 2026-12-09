@@ -218,6 +218,12 @@ class _GoalDetailScreenState extends ConsumerState<GoalDetailScreen> {
     final visibleActions = rawActions
         ?.where((a) => !_dismissedActionIds.contains(a.id))
         .toList();
+    final actionsForProgress = visibleActions ?? const <GoalAction>[];
+    final progress = resolveGoalProgress(
+      activeGoal,
+      doneActions: actionsForProgress.where((a) => a.done).length,
+      totalActions: actionsForProgress.length,
+    );
 
     return Scaffold(
       appBar: AppBar(
@@ -283,13 +289,17 @@ class _GoalDetailScreenState extends ConsumerState<GoalDetailScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _GoalHeader(goal: activeGoal, area: area),
-            const SizedBox(height: 16),
-            _GoalMetricCard(
-              goal: activeGoal,
-              areaColor: parseForgeHexColor(area?.color ?? '#D4A373'),
-              onUpdateMetric: () =>
-                  _showUpdateMetricDialog(context, activeGoal),
-            ),
+            if (progress != null) ...[
+              const SizedBox(height: 16),
+              _GoalProgressCard(
+                progress: progress,
+                isCompleted: isCompleted,
+                areaColor: parseForgeHexColor(area?.color ?? '#D4A373'),
+                onUpdateMetric: activeGoal.hasMetric
+                    ? () => _showUpdateMetricDialog(context, activeGoal)
+                    : null,
+              ),
+            ],
             if (why != null && why.isNotEmpty) ...[
               const SizedBox(height: 24),
               _WhySection(why: why),
@@ -532,26 +542,22 @@ class _GoalStatusBadge extends StatelessWidget {
   }
 }
 
-class _GoalMetricCard extends StatelessWidget {
-  const _GoalMetricCard({
-    required this.goal,
+class _GoalProgressCard extends StatelessWidget {
+  const _GoalProgressCard({
+    required this.progress,
+    required this.isCompleted,
     required this.areaColor,
     required this.onUpdateMetric,
   });
 
-  final Goal goal;
+  final GoalProgress progress;
+  final bool isCompleted;
   final Color areaColor;
-  final VoidCallback onUpdateMetric;
+  final VoidCallback? onUpdateMetric;
 
   @override
   Widget build(BuildContext context) {
-    final isCompleted = goal.status == GoalStatus.completed;
     final accentColor = isCompleted ? ForgeColors.positive : areaColor;
-    final ratio = goalProgressRatio(goal.metricCurrent, goal.metricTarget);
-    final percent = goalProgressPercent(goal.metricCurrent, goal.metricTarget);
-    final metricText =
-        '${formatMetricNumber(goal.metricCurrent)} de '
-        '${formatMetricNumber(goal.metricTarget)} ${goal.metricUnit}';
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -567,7 +573,7 @@ class _GoalMetricCard extends StatelessWidget {
             children: [
               Expanded(
                 child: Text(
-                  metricText,
+                  progress.label,
                   style: const TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w600,
@@ -577,7 +583,7 @@ class _GoalMetricCard extends StatelessWidget {
                 ),
               ),
               Text(
-                '$percent%',
+                '${progress.percent}%',
                 style: TextStyle(
                   fontSize: 16,
                   fontWeight: FontWeight.w700,
@@ -591,27 +597,29 @@ class _GoalMetricCard extends StatelessWidget {
           ClipRRect(
             borderRadius: BorderRadius.circular(999),
             child: LinearProgressIndicator(
-              value: ratio,
+              value: progress.ratio,
               minHeight: 8,
               backgroundColor: ForgeColors.surfaceHigh,
               valueColor: AlwaysStoppedAnimation<Color>(accentColor),
             ),
           ),
-          const SizedBox(height: 14),
-          Align(
-            alignment: Alignment.centerRight,
-            child: FilledButton.tonalIcon(
-              style: FilledButton.styleFrom(
-                backgroundColor: ForgeColors.surfaceHigh,
-                foregroundColor: ForgeColors.onSurface,
-                minimumSize: const Size(0, 48),
-                shape: const StadiumBorder(),
+          if (onUpdateMetric != null) ...[
+            const SizedBox(height: 14),
+            Align(
+              alignment: Alignment.centerRight,
+              child: FilledButton.tonalIcon(
+                style: FilledButton.styleFrom(
+                  backgroundColor: ForgeColors.surfaceHigh,
+                  foregroundColor: ForgeColors.onSurface,
+                  minimumSize: const Size(0, 48),
+                  shape: const StadiumBorder(),
+                ),
+                onPressed: onUpdateMetric,
+                icon: const Icon(Icons.add, color: ForgeColors.primary),
+                label: const Text('Registrar avance'),
               ),
-              onPressed: onUpdateMetric,
-              icon: const Icon(Icons.add, color: ForgeColors.primary),
-              label: const Text('Registrar avance'),
             ),
-          ),
+          ],
         ],
       ),
     );
@@ -934,7 +942,7 @@ class _UpdateMetricDialogState extends State<_UpdateMetricDialog> {
   void initState() {
     super.initState();
     _controller = TextEditingController(
-      text: formatMetricNumber(widget.goal.metricCurrent),
+      text: formatMetricNumber(widget.goal.metricCurrent ?? 0),
     );
   }
 
@@ -968,7 +976,7 @@ class _UpdateMetricDialogState extends State<_UpdateMetricDialog> {
           textInputAction: TextInputAction.done,
           onFieldSubmitted: (_) => _submit(),
           decoration: InputDecoration(
-            labelText: 'Avance actual (${widget.goal.metricUnit})',
+            labelText: 'Avance actual (${widget.goal.metricUnit ?? ''})',
           ),
           validator: (value) {
             final trimmed = (value ?? '').trim();

@@ -55,6 +55,30 @@ class DriftGoalActionRepository implements GoalActionRepository {
   }
 
   @override
+  Stream<Map<String, ({int done, int total})>> watchCountsByGoal() {
+    final query = _db.customSelect(
+      '''
+      SELECT goal_id,
+             COUNT(*) AS total_count,
+             SUM(CASE WHEN done = 1 THEN 1 ELSE 0 END) AS done_count
+      FROM goal_actions
+      WHERE deleted_at IS NULL
+      GROUP BY goal_id
+      ''',
+      readsFrom: {_db.goalActions},
+    );
+    return query.watch().map((rows) {
+      return {
+        for (final row in rows)
+          row.read<String>('goal_id'): (
+            done: row.read<int>('done_count'),
+            total: row.read<int>('total_count'),
+          ),
+      };
+    });
+  }
+
+  @override
   Future<GoalAction> upsert({
     String? id,
     required String goalId,

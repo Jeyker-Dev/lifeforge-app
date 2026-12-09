@@ -10,9 +10,9 @@ class GoalPushPayload {
     required this.title,
     this.why,
     this.targetDate,
-    required this.metricCurrent,
-    required this.metricTarget,
-    required this.metricUnit,
+    this.metricCurrent,
+    this.metricTarget,
+    this.metricUnit,
     required this.weeklyHoursTarget,
     required this.status,
     required this.updatedAt,
@@ -24,9 +24,9 @@ class GoalPushPayload {
   final String title;
   final String? why;
   final String? targetDate;
-  final double metricCurrent;
-  final double metricTarget;
-  final String metricUnit;
+  final double? metricCurrent;
+  final double? metricTarget;
+  final String? metricUnit;
   final double weeklyHoursTarget;
   final String status;
   final String updatedAt;
@@ -71,9 +71,9 @@ class RemoteGoal {
     title: json['title'] as String,
     why: json['why'] as String?,
     targetDate: json['target_date'] as String?,
-    metricCurrent: (json['metric_current'] as num).toDouble(),
-    metricTarget: (json['metric_target'] as num).toDouble(),
-    metricUnit: json['metric_unit'] as String,
+    metricCurrent: (json['metric_current'] as num?)?.toDouble(),
+    metricTarget: (json['metric_target'] as num?)?.toDouble(),
+    metricUnit: json['metric_unit'] as String?,
     weeklyHoursTarget: (json['weekly_hours_target'] as num).toDouble(),
     status: json['status'] as String,
     updatedAt: json['updated_at'] as String,
@@ -86,9 +86,9 @@ class RemoteGoal {
   final String title;
   final String? why;
   final String? targetDate;
-  final double metricCurrent;
-  final double metricTarget;
-  final String metricUnit;
+  final double? metricCurrent;
+  final double? metricTarget;
+  final String? metricUnit;
   final double weeklyHoursTarget;
   final String status;
   final String updatedAt;

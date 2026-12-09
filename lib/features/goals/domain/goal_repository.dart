@@ -20,14 +20,16 @@ abstract interface class GoalRepository {
     required String title,
     String? why,
     DateTime? targetDate,
-    required double metricCurrent,
-    required double metricTarget,
-    required String metricUnit,
+    double? metricCurrent,
+    double? metricTarget,
+    String? metricUnit,
     required double weeklyHoursTarget,
     GoalStatus status = GoalStatus.active,
   });
 
-  /// Soft-deletes a goal and all of its active actions locally, enqueueing
-  /// separate outbox entries for the goal and each soft-deleted action.
+  /// Soft-deletes a goal, all of its active actions, and its active future
+  /// time blocks (`start_at > deleted_at`) locally in one transaction,
+  /// enqueueing separate outbox entries for each. Past blocks and all time
+  /// entries are preserved.
   Future<void> delete(String id);
 }

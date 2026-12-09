@@ -2,8 +2,11 @@ import 'dart:async';
 
 import 'package:lifeforge/features/areas/data/areas_remote.dart';
 import 'package:lifeforge/features/auth/domain/auth.dart';
+import 'package:lifeforge/features/day/data/time_blocks_remote.dart';
+import 'package:lifeforge/features/day/domain/block_notification_scheduler.dart';
 import 'package:lifeforge/features/goals/data/goal_actions_remote.dart';
 import 'package:lifeforge/features/goals/data/goals_remote.dart';
+import 'package:lifeforge/features/tracking/data/time_entries_remote.dart';
 
 class InMemoryTokenStore implements TokenStore {
   InMemoryTokenStore([this.tokens]);
@@ -65,6 +68,7 @@ class FakeAreasRemote implements AreasRemote {
   List<RemoteArea> pullResponseAreas = [];
   String? nextCursor;
   RemoteArea Function(AreaPushPayload payload)? onPut;
+  void Function(String? since)? onPull;
 
   @override
   Future<RemoteArea> putArea(AreaPushPayload payload) async {
@@ -88,6 +92,7 @@ class FakeAreasRemote implements AreasRemote {
   @override
   Future<AreasPullResponse> pullAreas({String? since}) async {
     pulledSince.add(since);
+    onPull?.call(since);
     if (pullError != null) throw pullError!;
     return AreasPullResponse(areas: pullResponseAreas, cursor: nextCursor);
   }
@@ -103,6 +108,7 @@ class FakeGoalsRemote implements GoalsRemote {
   List<RemoteGoal> pullResponseGoals = [];
   String? nextCursor;
   RemoteGoal Function(GoalPushPayload payload)? onPut;
+  void Function(String? since)? onPull;
 
   @override
   Future<RemoteGoal> putGoal(GoalPushPayload payload) async {
@@ -132,6 +138,7 @@ class FakeGoalsRemote implements GoalsRemote {
   @override
   Future<GoalsPullResponse> pullGoals({String? since}) async {
     pulledSince.add(since);
+    onPull?.call(since);
     if (pullError != null) throw pullError!;
     return GoalsPullResponse(goals: pullResponseGoals, cursor: nextCursor);
   }
@@ -147,6 +154,7 @@ class FakeGoalActionsRemote implements GoalActionsRemote {
   List<RemoteGoalAction> pullResponseActions = [];
   String? nextCursor;
   RemoteGoalAction Function(GoalActionPushPayload payload)? onPut;
+  void Function(String? since)? onPull;
 
   @override
   Future<RemoteGoalAction> putGoalAction(GoalActionPushPayload payload) async {
@@ -172,10 +180,121 @@ class FakeGoalActionsRemote implements GoalActionsRemote {
   @override
   Future<GoalActionsPullResponse> pullGoalActions({String? since}) async {
     pulledSince.add(since);
+    onPull?.call(since);
     if (pullError != null) throw pullError!;
     return GoalActionsPullResponse(
       goalActions: pullResponseActions,
       cursor: nextCursor,
     );
+  }
+}
+
+class FakeTimeBlocksRemote implements TimeBlocksRemote {
+  Exception? putError;
+  Exception? pullError;
+  final List<TimeBlockPushPayload> pushed = [];
+  final List<String?> pulledSince = [];
+  List<RemoteTimeBlock> pullResponseBlocks = [];
+  String? nextCursor;
+  RemoteTimeBlock Function(TimeBlockPushPayload payload)? onPut;
+  void Function(String? since)? onPull;
+
+  @override
+  Future<RemoteTimeBlock> putTimeBlock(TimeBlockPushPayload payload) async {
+    pushed.add(payload);
+    if (putError != null) throw putError!;
+    if (onPut != null) return onPut!(payload);
+    return RemoteTimeBlock(
+      id: payload.id,
+      date: payload.date,
+      startAt: payload.startAt,
+      endAt: payload.endAt,
+      kind: payload.kind,
+      goalId: payload.goalId,
+      goalActionId: payload.goalActionId,
+      protectedKind: payload.protectedKind,
+      title: payload.title,
+      note: payload.note,
+      updatedAt: payload.updatedAt,
+      deletedAt: payload.deletedAt,
+      serverUpdatedAt: '2026-11-28T12:05:00.000Z',
+    );
+  }
+
+  @override
+  Future<TimeBlocksPullResponse> pullTimeBlocks({String? since}) async {
+    pulledSince.add(since);
+    onPull?.call(since);
+    if (pullError != null) throw pullError!;
+    return TimeBlocksPullResponse(
+      timeBlocks: pullResponseBlocks,
+      cursor: nextCursor,
+    );
+  }
+}
+
+class FakeTimeEntriesRemote implements TimeEntriesRemote {
+  Exception? putError;
+  Exception? pullError;
+  final List<TimeEntryPushPayload> pushed = [];
+  final List<String?> pulledSince = [];
+  List<RemoteTimeEntry> pullResponseEntries = [];
+  String? nextCursor;
+  RemoteTimeEntry Function(TimeEntryPushPayload payload)? onPut;
+  void Function(String? since)? onPull;
+
+  @override
+  Future<RemoteTimeEntry> putTimeEntry(TimeEntryPushPayload payload) async {
+    pushed.add(payload);
+    if (putError != null) throw putError!;
+    if (onPut != null) return onPut!(payload);
+    return RemoteTimeEntry(
+      id: payload.id,
+      startedAt: payload.startedAt,
+      endedAt: payload.endedAt,
+      goalId: payload.goalId,
+      blockId: payload.blockId,
+      updatedAt: payload.updatedAt,
+      deletedAt: payload.deletedAt,
+      serverUpdatedAt: '2026-11-28T12:05:00.000Z',
+    );
+  }
+
+  @override
+  Future<TimeEntriesPullResponse> pullTimeEntries({String? since}) async {
+    pulledSince.add(since);
+    onPull?.call(since);
+    if (pullError != null) throw pullError!;
+    return TimeEntriesPullResponse(
+      timeEntries: pullResponseEntries,
+      cursor: nextCursor,
+    );
+  }
+}
+
+class FakeLocalNotificationClient implements LocalNotificationClient {
+  int initializeCalls = 0;
+  int cancelAllCalls = 0;
+  final Map<int, ScheduledBlockNotification> scheduled = {};
+
+  @override
+  Future<void> initialize() async {
+    initializeCalls++;
+  }
+
+  @override
+  Future<void> cancelAll() async {
+    cancelAllCalls++;
+    scheduled.clear();
+  }
+
+  @override
+  Future<void> cancel(int id) async {
+    scheduled.remove(id);
+  }
+
+  @override
+  Future<void> schedule(ScheduledBlockNotification notification) async {
+    scheduled[notification.id] = notification;
   }
 }
