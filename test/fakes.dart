@@ -6,6 +6,8 @@ import 'package:lifeforge/features/day/data/time_blocks_remote.dart';
 import 'package:lifeforge/features/day/domain/block_notification_scheduler.dart';
 import 'package:lifeforge/features/goals/data/goal_actions_remote.dart';
 import 'package:lifeforge/features/goals/data/goals_remote.dart';
+import 'package:lifeforge/features/habits/data/habit_checks_remote.dart';
+import 'package:lifeforge/features/habits/data/habits_remote.dart';
 import 'package:lifeforge/features/tracking/data/time_entries_remote.dart';
 
 class InMemoryTokenStore implements TokenStore {
@@ -267,6 +269,80 @@ class FakeTimeEntriesRemote implements TimeEntriesRemote {
     if (pullError != null) throw pullError!;
     return TimeEntriesPullResponse(
       timeEntries: pullResponseEntries,
+      cursor: nextCursor,
+    );
+  }
+}
+
+class FakeHabitsRemote implements HabitsRemote {
+  Exception? putError;
+  Exception? pullError;
+  final List<HabitPushPayload> pushed = [];
+  final List<String?> pulledSince = [];
+  List<RemoteHabit> pullResponseHabits = [];
+  String? nextCursor;
+  RemoteHabit Function(HabitPushPayload payload)? onPut;
+  void Function(String? since)? onPull;
+
+  @override
+  Future<RemoteHabit> putHabit(HabitPushPayload payload) async {
+    pushed.add(payload);
+    if (putError != null) throw putError!;
+    if (onPut != null) return onPut!(payload);
+    return RemoteHabit(
+      id: payload.id,
+      goalId: payload.goalId,
+      title: payload.title,
+      frequencyPerWeek: payload.frequencyPerWeek,
+      reminderTime: payload.reminderTime,
+      status: payload.status,
+      updatedAt: payload.updatedAt,
+      deletedAt: payload.deletedAt,
+      serverUpdatedAt: '2026-12-09T12:05:00.000Z',
+    );
+  }
+
+  @override
+  Future<HabitsPullResponse> pullHabits({String? since}) async {
+    pulledSince.add(since);
+    onPull?.call(since);
+    if (pullError != null) throw pullError!;
+    return HabitsPullResponse(habits: pullResponseHabits, cursor: nextCursor);
+  }
+}
+
+class FakeHabitChecksRemote implements HabitChecksRemote {
+  Exception? putError;
+  Exception? pullError;
+  final List<HabitCheckPushPayload> pushed = [];
+  final List<String?> pulledSince = [];
+  List<RemoteHabitCheck> pullResponseChecks = [];
+  String? nextCursor;
+  RemoteHabitCheck Function(HabitCheckPushPayload payload)? onPut;
+  void Function(String? since)? onPull;
+
+  @override
+  Future<RemoteHabitCheck> putHabitCheck(HabitCheckPushPayload payload) async {
+    pushed.add(payload);
+    if (putError != null) throw putError!;
+    if (onPut != null) return onPut!(payload);
+    return RemoteHabitCheck(
+      id: payload.id,
+      habitId: payload.habitId,
+      date: payload.date,
+      updatedAt: payload.updatedAt,
+      deletedAt: payload.deletedAt,
+      serverUpdatedAt: '2026-12-09T12:05:00.000Z',
+    );
+  }
+
+  @override
+  Future<HabitChecksPullResponse> pullHabitChecks({String? since}) async {
+    pulledSince.add(since);
+    onPull?.call(since);
+    if (pullError != null) throw pullError!;
+    return HabitChecksPullResponse(
+      habitChecks: pullResponseChecks,
       cursor: nextCursor,
     );
   }
