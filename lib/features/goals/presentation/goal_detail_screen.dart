@@ -7,6 +7,9 @@ import 'package:go_router/go_router.dart';
 import '../../../app/theme.dart';
 import '../../../core/sync/providers.dart';
 import '../../areas/domain/area.dart';
+import '../../habits/domain/habit.dart';
+import '../../habits/presentation/goal_habits_section.dart';
+import '../../habits/presentation/habit_form_screen.dart';
 import '../domain/goal.dart';
 import '../domain/goal_action.dart';
 import 'goal_formatting.dart';
@@ -162,12 +165,67 @@ class _GoalDetailScreenState extends ConsumerState<GoalDetailScreen> {
         .reorder(goalId, reordered.map((a) => a.id).toList());
   }
 
+  Future<void> _openHabitForm(
+    BuildContext context,
+    String goalId, {
+    Habit? habit,
+  }) async {
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        fullscreenDialog: true,
+        builder: (context) => HabitFormScreen(goalId: goalId, habit: habit),
+      ),
+    );
+  }
+
+  Future<void> _toggleHabitToday(Habit habit, DateTime today) async {
+    await ref
+        .read(habitCheckRepositoryProvider)
+        .toggle(habitId: habit.id, date: today);
+  }
+
+  Future<void> _toggleHabitPause(Habit habit) async {
+    final nextStatus = habit.status == HabitStatus.active
+        ? HabitStatus.paused
+        : HabitStatus.active;
+    await ref
+        .read(habitRepositoryProvider)
+        .upsert(
+          id: habit.id,
+          goalId: habit.goalId,
+          title: habit.title,
+          frequencyPerWeek: habit.frequencyPerWeek,
+          reminderTime: habit.reminderTime,
+          status: nextStatus,
+        );
+  }
+
+  Future<void> _deleteHabitWithConfirm(
+    BuildContext context,
+    Habit habit,
+  ) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => _ConfirmDeleteDialog(
+        title: 'Eliminar hábito',
+        message: '¿Quieres eliminar "${habit.title}"?',
+      ),
+    );
+    if (confirmed != true) return;
+    await ref.read(habitRepositoryProvider).delete(habit.id);
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.watch(syncTriggerProvider);
+    final today = ref.watch(todayDateProvider);
     final goalsAsync = ref.watch(goalsStreamProvider);
     final areasAsync = ref.watch(areasStreamProvider);
     final actionsAsync = ref.watch(goalActionsStreamProvider(widget.goalId));
+    final habitsAsync = ref.watch(habitsByGoalStreamProvider(widget.goalId));
+    final habitChecksAsync = ref.watch(
+      habitChecksByGoalStreamProvider(widget.goalId),
+    );
 
     if (goalsAsync.hasError || areasAsync.hasError) {
       return Scaffold(
@@ -331,6 +389,18 @@ class _GoalDetailScreenState extends ConsumerState<GoalDetailScreen> {
                   ),
                 );
               },
+            ),
+            const SizedBox(height: 24),
+            GoalHabitsSection(
+              habitsAsync: habitsAsync,
+              checksAsync: habitChecksAsync,
+              today: today,
+              onAddHabit: () => _openHabitForm(context, activeGoal.id),
+              onToggleToday: (habit) => _toggleHabitToday(habit, today),
+              onEditHabit: (habit) =>
+                  _openHabitForm(context, activeGoal.id, habit: habit),
+              onTogglePause: _toggleHabitPause,
+              onDeleteHabit: (habit) => _deleteHabitWithConfirm(context, habit),
             ),
           ],
         ),

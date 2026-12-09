@@ -13,6 +13,8 @@ import 'package:lifeforge/features/goals/data/drift_goal_repository.dart';
 import 'package:lifeforge/features/goals/domain/goal.dart';
 import 'package:lifeforge/features/goals/domain/goal_action.dart';
 import 'package:lifeforge/features/goals/presentation/goal_detail_screen.dart';
+import 'package:lifeforge/features/habits/data/drift_habit_check_repository.dart';
+import 'package:lifeforge/features/habits/data/drift_habit_repository.dart';
 
 import '../../fakes.dart';
 
@@ -20,8 +22,10 @@ void main() {
   Future<void> pumpDetail(
     WidgetTester tester,
     AppDatabase db,
-    String goalId,
-  ) async {
+    String goalId, {
+    DateTime? today,
+    FakeLocalNotificationClient? notifications,
+  }) async {
     final areasRemote = FakeAreasRemote()
       ..putError = const SyncNetworkException();
     final goalsRemote = FakeGoalsRemote()
@@ -37,6 +41,9 @@ void main() {
       ProviderScope(
         overrides: [
           appDatabaseProvider.overrideWithValue(db),
+          if (today != null) todayDateProvider.overrideWithValue(today),
+          if (notifications != null)
+            localNotificationClientProvider.overrideWithValue(notifications),
           areasRemoteProvider.overrideWithValue(areasRemote),
           goalsRemoteProvider.overrideWithValue(goalsRemote),
           goalActionsRemoteProvider.overrideWithValue(actionsRemote),
@@ -87,11 +94,15 @@ void main() {
       expect(find.text('Por qué importa'), findsOneWidget);
       expect(find.text('Crecer profesionalmente'), findsOneWidget);
 
-      // Out of scope per S7.
+      // Habits section is now shown in Phase 3; Phase 4/2 out-of-scope sections stay hidden.
+      expect(find.text('Hábitos'), findsOneWidget);
+      expect(
+        find.text('Aún no tienes hábitos para esta meta.'),
+        findsOneWidget,
+      );
       expect(find.text('Tiempo esta semana'), findsNothing);
       expect(find.text('Últimas 6 semanas'), findsNothing);
       expect(find.text('Planificar bloque'), findsNothing);
-      expect(find.textContaining('Hábito'), findsNothing);
       expect(find.textContaining('Hoy 14:00'), findsNothing);
     },
   );
@@ -455,6 +466,141 @@ void main() {
       expect(saved.metricCurrent, isNull);
       expect(saved.metricTarget, isNull);
       expect(saved.metricUnit, isNull);
+    },
+  );
+
+  testWidgets(
+    'creates and edits habits from GoalDetailScreen, shows streak and weekly check-ins, and toggles today check-in (T6, S2, S4)',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+      // Wednesday 2026-12-09.
+      final today = DateTime(2026, 12, 9);
+      final notifClient = FakeLocalNotificationClient();
+      final areaRepo = DriftAreaRepository(db);
+      final goalRepo = DriftGoalRepository(db);
+      final habitRepo = DriftHabitRepository(db);
+      final checkRepo = DriftHabitCheckRepository(db);
+
+      final carrera = await areaRepo.create(name: 'Carrera', color: '#D4A373');
+      final goal = await goalRepo.upsert(
+        areaId: carrera.id,
+        title: 'Conseguir trabajo',
+        weeklyHoursTarget: 6,
+      );
+
+      // Existing habit with 1 completed prior week (Mon Nov 30, Wed Dec 2 -> 2/2)
+      // and 1 check-in earlier this week (Mon Dec 7 -> 1/2).
+      final existing = await habitRepo.upsert(
+        goalId: goal.id,
+        title: 'Practicar algoritmos',
+        frequencyPerWeek: 2,
+        reminderTime: '09:00',
+      );
+      await checkRepo.checkIn(
+        habitId: existing.id,
+        date: DateTime(2026, 11, 30),
+      );
+      await checkRepo.checkIn(
+        habitId: existing.id,
+        date: DateTime(2026, 12, 2),
+      );
+      await checkRepo.checkIn(
+        habitId: existing.id,
+        date: DateTime(2026, 12, 7),
+      );
+
+      await pumpDetail(
+        tester,
+        db,
+        goal.id,
+        today: today,
+        notifications: notifClient,
+      );
+
+      expect(find.text('Practicar algoritmos'), findsOneWidget);
+      expect(find.text('1 de 2 esta semana'), findsOneWidget);
+      expect(find.text('Racha: 1 semana'), findsOneWidget);
+      expect(find.text('09:00'), findsOneWidget);
+
+      // Tapping the habit marks today's check-in -> 2 de 2 esta semana & Racha: 2 semanas.
+      await tester.ensureVisible(
+        find.byKey(ValueKey('habit-toggle-${existing.id}')),
+      );
+      await tester.tap(find.byKey(ValueKey('habit-toggle-${existing.id}')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('2 de 2 esta semana'), findsOneWidget);
+      expect(find.text('Racha: 2 semanas'), findsOneWidget);
+      expect(
+        (await checkRepo.watchByHabit(existing.id).first).map((c) => c.date),
+        contains(DateTime.utc(2026, 12, 9)),
+      );
+
+      // Tapping again removes today's check-in -> back to 1 de 2 & Racha: 1 semana.
+      await tester.tap(find.byKey(ValueKey('habit-toggle-${existing.id}')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('1 de 2 esta semana'), findsOneWidget);
+      expect(find.text('Racha: 1 semana'), findsOneWidget);
+
+      // Create a new habit from GoalDetailScreen.
+      await tester.ensureVisible(find.text('Agregar hábito'));
+      await tester.tap(find.text('Agregar hábito'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('habit-title-field')),
+        'Enviar postulaciones',
+      );
+      await tester.tap(find.byKey(const ValueKey('habit-frequency-4')));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Guardar hábito'));
+      await tester.tap(find.text('Guardar hábito'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Enviar postulaciones'), findsOneWidget);
+      expect(find.text('0 de 4 esta semana'), findsOneWidget);
+
+      // Edit the new habit from its menu.
+      await tester.ensureVisible(
+        find.byTooltip('Opciones de Enviar postulaciones'),
+      );
+      await tester.tap(find.byTooltip('Opciones de Enviar postulaciones'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Editar hábito'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(
+        find.byKey(const ValueKey('habit-title-field')),
+        'Postular a vacantes',
+      );
+      await tester.ensureVisible(find.text('Guardar cambios'));
+      await tester.tap(find.text('Guardar cambios'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Postular a vacantes'), findsOneWidget);
+      expect(find.text('Enviar postulaciones'), findsNothing);
+
+      // Delete the new habit with confirmation (cancel then confirm).
+      await tester.tap(find.byTooltip('Opciones de Postular a vacantes'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Eliminar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Postular a vacantes'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Opciones de Postular a vacantes'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Eliminar'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Eliminar'));
+      await tester.pumpAndSettle();
+      expect(find.text('Postular a vacantes'), findsNothing);
+      expect((await habitRepo.watchByGoal(goal.id).first).map((h) => h.title), [
+        'Practicar algoritmos',
+      ]);
     },
   );
 }
