@@ -30,6 +30,7 @@ import '../../features/habits/data/habits_remote.dart';
 import '../../features/habits/domain/habit.dart';
 import '../../features/habits/domain/habit_check.dart';
 import '../../features/habits/domain/habit_check_repository.dart';
+import '../../features/habits/domain/habit_notification_scheduler.dart';
 import '../../features/habits/domain/habit_repository.dart';
 import '../../features/tracking/data/drift_running_timer_repository.dart';
 import '../../features/tracking/data/drift_time_entry_repository.dart';
@@ -83,6 +84,14 @@ final blockNotificationSchedulerProvider = Provider<BlockNotificationScheduler>(
   ),
 );
 
+final habitNotificationSchedulerProvider = Provider<HabitNotificationScheduler>(
+  (ref) => HabitNotificationScheduler(
+    ref.watch(appDatabaseProvider),
+    ref.watch(localNotificationClientProvider),
+    clock: ref.watch(nowUtcProvider),
+  ),
+);
+
 final syncServiceProvider = Provider<SyncService>(
   (ref) => SyncService(
     ref.watch(appDatabaseProvider),
@@ -95,6 +104,8 @@ final syncServiceProvider = Provider<SyncService>(
     timeEntriesRemote: ref.watch(timeEntriesRemoteProvider),
     onTimeBlocksPulled: () =>
         ref.read(blockNotificationSchedulerProvider).rescheduleAll(),
+    onHabitsPulled: () =>
+        ref.read(habitNotificationSchedulerProvider).rescheduleAll(),
   ),
 );
 
@@ -108,10 +119,12 @@ final goalRepositoryProvider = Provider<GoalRepository>((ref) {
   final db = ref.watch(appDatabaseProvider);
   final sync = ref.watch(syncServiceProvider);
   final scheduler = ref.watch(blockNotificationSchedulerProvider);
+  final habitScheduler = ref.watch(habitNotificationSchedulerProvider);
   return DriftGoalRepository(
     db,
     onWrite: () => unawaited(sync.syncAll()),
     onBlocksChanged: scheduler.rescheduleAll,
+    onHabitsChanged: habitScheduler.rescheduleAll,
   );
 });
 
@@ -127,15 +140,22 @@ final goalActionRepositoryProvider = Provider<GoalActionRepository>((ref) {
 final habitRepositoryProvider = Provider<HabitRepository>((ref) {
   final db = ref.watch(appDatabaseProvider);
   final sync = ref.watch(syncServiceProvider);
-  return DriftHabitRepository(db, onWrite: () => unawaited(sync.syncAll()));
+  final scheduler = ref.watch(habitNotificationSchedulerProvider);
+  return DriftHabitRepository(
+    db,
+    onWrite: () => unawaited(sync.syncAll()),
+    onHabitsChanged: scheduler.rescheduleAll,
+  );
 });
 
 final habitCheckRepositoryProvider = Provider<HabitCheckRepository>((ref) {
   final db = ref.watch(appDatabaseProvider);
   final sync = ref.watch(syncServiceProvider);
+  final scheduler = ref.watch(habitNotificationSchedulerProvider);
   return DriftHabitCheckRepository(
     db,
     onWrite: () => unawaited(sync.syncAll()),
+    onChecksChanged: scheduler.rescheduleAll,
   );
 });
 
@@ -339,6 +359,7 @@ final syncTriggerProvider = Provider<void>((ref) {
   if (auth != AuthStatus.signedIn) return;
 
   unawaited(ref.read(blockNotificationSchedulerProvider).rescheduleAll());
+  unawaited(ref.read(habitNotificationSchedulerProvider).rescheduleAll());
   final sync = ref.watch(syncServiceProvider);
   unawaited(sync.syncAll());
 

@@ -15,10 +15,12 @@ class DriftGoalRepository implements GoalRepository {
     String Function()? idGenerator,
     void Function()? onWrite,
     Future<void> Function()? onBlocksChanged,
+    Future<void> Function()? onHabitsChanged,
   }) : _clock = clock ?? _utcNow,
        _idGenerator = idGenerator ?? const Uuid().v4,
        _onWrite = onWrite,
-       _onBlocksChanged = onBlocksChanged;
+       _onBlocksChanged = onBlocksChanged,
+       _onHabitsChanged = onHabitsChanged;
 
   static const entityName = 'goal';
 
@@ -27,6 +29,7 @@ class DriftGoalRepository implements GoalRepository {
   final String Function() _idGenerator;
   final void Function()? _onWrite;
   final Future<void> Function()? _onBlocksChanged;
+  final Future<void> Function()? _onHabitsChanged;
 
   static DateTime _utcNow() => DateTime.now().toUtc();
 
@@ -240,7 +243,10 @@ class DriftGoalRepository implements GoalRepository {
     if (cascadedBlocks) {
       await _onBlocksChanged?.call();
     }
-    if (wrote) _onWrite?.call();
+    if (wrote) {
+      await _onHabitsChanged?.call();
+      _onWrite?.call();
+    }
   }
 
   Goal _rowToGoal(QueryRow row) {
