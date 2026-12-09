@@ -534,7 +534,7 @@ void main() {
       final db = AppDatabase(NativeDatabase(dbFile));
       addTearDown(db.close);
 
-      expect(db.schemaVersion, 5);
+      expect(db.schemaVersion, greaterThanOrEqualTo(5));
 
       final existingGoal = (await db.select(db.goals).get()).single;
       expect(existingGoal.id, 'goal-1');
@@ -585,12 +585,12 @@ void main() {
   );
 
   test(
-    'fresh v5 database creates running_timers empty and supports persistence',
+    'fresh database creates running_timers empty and supports persistence',
     () async {
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
 
-      expect(db.schemaVersion, 5);
+      expect(db.schemaVersion, 6);
       expect(await db.select(db.runningTimers).get(), isEmpty);
 
       await db
@@ -609,6 +609,128 @@ void main() {
       expect(timer.startedAt, '2026-11-30T14:00:00.000Z');
       expect(timer.goalId, 'goal-1');
       expect(timer.blockId, 'block-1');
+    },
+  );
+
+  test(
+    'migrating from schema v5 to v6 preserves existing rows and creates habits and habit_checks',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'lifeforge_migration_v5_',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+      final dbFile = File('${tempDir.path}/lifeforge.sqlite');
+
+      final v5 = _V5Database(NativeDatabase(dbFile));
+      await v5.customInsert(
+        '''
+        INSERT INTO areas (id, name, color, position, updated_at, deleted_at, server_updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ''',
+        variables: [
+          Variable.withString('area-1'),
+          Variable.withString('Salud'),
+          Variable.withString('#E07A5F'),
+          Variable.withInt(0),
+          Variable.withString('2026-12-01T12:00:00.000Z'),
+          const Variable<String>(null),
+          Variable.withString('2026-12-01T12:00:01.000Z'),
+        ],
+      );
+      await v5.customInsert(
+        '''
+        INSERT INTO goals (id, area_id, title, why, target_date, metric_current, metric_target, metric_unit, weekly_hours_target, status, updated_at, deleted_at, server_updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ''',
+        variables: [
+          Variable.withString('goal-1'),
+          Variable.withString('area-1'),
+          Variable.withString('Correr 10 km'),
+          const Variable<String>(null),
+          const Variable<String>(null),
+          const Variable<double>(null),
+          const Variable<double>(null),
+          const Variable<String>(null),
+          Variable.withReal(4),
+          Variable.withString('active'),
+          Variable.withString('2026-12-01T12:00:00.000Z'),
+          const Variable<String>(null),
+          Variable.withString('2026-12-01T12:00:01.000Z'),
+        ],
+      );
+      await v5.customInsert(
+        'INSERT INTO sync_cursors (entity, cursor) VALUES (?, ?)',
+        variables: [
+          Variable.withString('goal'),
+          Variable.withString('cursor-goal-v5'),
+        ],
+      );
+      await v5.close();
+
+      final db = AppDatabase(NativeDatabase(dbFile));
+      addTearDown(db.close);
+
+      expect(db.schemaVersion, 6);
+      expect((await db.select(db.areas).get()).single.id, 'area-1');
+      final existingGoal = (await db.select(db.goals).get()).single;
+      expect(existingGoal.id, 'goal-1');
+      expect(existingGoal.metricTarget, isNull);
+      expect(
+        (await db.select(db.syncCursors).get()).single.cursor,
+        'cursor-goal-v5',
+      );
+
+      await db
+          .into(db.habits)
+          .insert(
+            HabitsCompanion.insert(
+              id: 'habit-1',
+              goalId: 'goal-1',
+              title: 'Salir a trotar',
+              frequencyPerWeek: 3,
+              reminderTime: const Value('07:30'),
+              status: 'active',
+              updatedAt: '2026-12-09T12:00:00.000Z',
+            ),
+          );
+      await db
+          .into(db.habitChecks)
+          .insert(
+            HabitChecksCompanion.insert(
+              id: 'check-1',
+              habitId: 'habit-1',
+              date: '2026-12-09',
+              updatedAt: '2026-12-09T12:00:00.000Z',
+            ),
+          );
+
+      final habit = (await db.select(db.habits).get()).single;
+      expect(habit.id, 'habit-1');
+      expect(habit.goalId, 'goal-1');
+      expect(habit.title, 'Salir a trotar');
+      expect(habit.frequencyPerWeek, 3);
+      expect(habit.reminderTime, '07:30');
+      expect(habit.status, 'active');
+
+      final check = (await db.select(db.habitChecks).get()).single;
+      expect(check.id, 'check-1');
+      expect(check.habitId, 'habit-1');
+      expect(check.date, '2026-12-09');
+
+      // Enforces S3: at most one check-in per habit and date.
+      await expectLater(
+        () => db
+            .into(db.habitChecks)
+            .insert(
+              HabitChecksCompanion.insert(
+                id: 'check-duplicate',
+                habitId: 'habit-1',
+                date: '2026-12-09',
+                updatedAt: '2026-12-09T12:01:00.000Z',
+              ),
+            ),
+        throwsException,
+      );
     },
   );
 }
@@ -746,6 +868,114 @@ class _V4Database extends GeneratedDatabase {
           metric_current REAL NOT NULL,
           metric_target REAL NOT NULL,
           metric_unit TEXT NOT NULL,
+          weekly_hours_target REAL NOT NULL,
+          status TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT NULL,
+          server_updated_at TEXT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE goal_actions (
+          id TEXT NOT NULL PRIMARY KEY,
+          goal_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          done INTEGER NOT NULL,
+          position INTEGER NOT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT NULL,
+          server_updated_at TEXT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE time_blocks (
+          id TEXT NOT NULL PRIMARY KEY,
+          date TEXT NOT NULL,
+          start_at TEXT NOT NULL,
+          end_at TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          goal_id TEXT NULL,
+          goal_action_id TEXT NULL,
+          protected_kind TEXT NULL,
+          title TEXT NOT NULL,
+          note TEXT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT NULL,
+          server_updated_at TEXT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE time_entries (
+          id TEXT NOT NULL PRIMARY KEY,
+          started_at TEXT NOT NULL,
+          ended_at TEXT NOT NULL,
+          goal_id TEXT NULL,
+          block_id TEXT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT NULL,
+          server_updated_at TEXT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE running_timers (
+          id TEXT NOT NULL PRIMARY KEY,
+          started_at TEXT NOT NULL,
+          goal_id TEXT NULL,
+          block_id TEXT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE sync_outbox (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          entity TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE sync_cursors (
+          entity TEXT NOT NULL PRIMARY KEY,
+          cursor TEXT NOT NULL
+        )
+      ''');
+    },
+  );
+}
+
+class _V5Database extends GeneratedDatabase {
+  _V5Database(super.e);
+
+  @override
+  int get schemaVersion => 5;
+
+  @override
+  List<TableInfo<Table, dynamic>> get allTables => const [];
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) async {
+      await customStatement('''
+        CREATE TABLE areas (
+          id TEXT NOT NULL PRIMARY KEY,
+          name TEXT NOT NULL,
+          color TEXT NOT NULL,
+          position INTEGER NOT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT NULL,
+          server_updated_at TEXT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE goals (
+          id TEXT NOT NULL PRIMARY KEY,
+          area_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          why TEXT NULL,
+          target_date TEXT NULL,
+          metric_current REAL NULL,
+          metric_target REAL NULL,
+          metric_unit TEXT NULL,
           weekly_hours_target REAL NOT NULL,
           status TEXT NOT NULL,
           updated_at TEXT NOT NULL,

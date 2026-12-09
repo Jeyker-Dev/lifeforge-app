@@ -108,6 +108,42 @@ class RunningTimers extends Table {
   Set<Column<Object>> get primaryKey => {id};
 }
 
+/// Local cache of recurring habits linked to goals.
+@DataClassName('HabitRow')
+class Habits extends Table {
+  TextColumn get id => text()();
+  TextColumn get goalId => text()();
+  TextColumn get title => text()();
+  IntColumn get frequencyPerWeek => integer()();
+  TextColumn get reminderTime => text().nullable()();
+  TextColumn get status => text()();
+  TextColumn get updatedAt => text()();
+  TextColumn get deletedAt => text().nullable()();
+  TextColumn get serverUpdatedAt => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+}
+
+/// Local cache of daily habit check-ins (at most one per habit and date).
+@DataClassName('HabitCheckRow')
+class HabitChecks extends Table {
+  TextColumn get id => text()();
+  TextColumn get habitId => text()();
+  TextColumn get date => text()();
+  TextColumn get updatedAt => text()();
+  TextColumn get deletedAt => text().nullable()();
+  TextColumn get serverUpdatedAt => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+
+  @override
+  List<Set<Column<Object>>> get uniqueKeys => [
+    {habitId, date},
+  ];
+}
+
 /// Queue of entities that have local changes waiting to be pushed to the API.
 @DataClassName('SyncOutboxRow')
 class SyncOutbox extends Table {
@@ -135,6 +171,8 @@ class SyncCursors extends Table {
     TimeBlocks,
     TimeEntries,
     RunningTimers,
+    Habits,
+    HabitChecks,
     SyncOutbox,
     SyncCursors,
   ],
@@ -144,7 +182,7 @@ class AppDatabase extends _$AppDatabase {
     : super(_wrapExecutor(executor ?? _openConnection()));
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -163,6 +201,10 @@ class AppDatabase extends _$AppDatabase {
       }
       if (from >= 2 && from < 5) {
         await m.alterTable(TableMigration(goals));
+      }
+      if (from < 6) {
+        await m.createTable(habits);
+        await m.createTable(habitChecks);
       }
     },
   );
