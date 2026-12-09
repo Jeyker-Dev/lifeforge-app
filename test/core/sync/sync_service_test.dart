@@ -15,6 +15,11 @@ import 'package:lifeforge/features/goals/data/drift_goal_repository.dart';
 import 'package:lifeforge/features/goals/data/goal_actions_remote.dart';
 import 'package:lifeforge/features/goals/data/goals_remote.dart';
 import 'package:lifeforge/features/goals/domain/goal_action.dart';
+import 'package:lifeforge/features/habits/data/drift_habit_check_repository.dart';
+import 'package:lifeforge/features/habits/data/drift_habit_repository.dart';
+import 'package:lifeforge/features/habits/data/habit_checks_remote.dart';
+import 'package:lifeforge/features/habits/data/habits_remote.dart';
+import 'package:lifeforge/features/habits/domain/habit.dart';
 import 'package:lifeforge/features/tracking/data/drift_time_entry_repository.dart';
 import 'package:lifeforge/features/tracking/data/time_entries_remote.dart';
 
@@ -1175,6 +1180,278 @@ void main() {
 
         await syncWithNotifs.syncAll();
         expect(notifClient.scheduled, isEmpty);
+      },
+    );
+  });
+
+  group('Phase 3 sync (habits and habit_checks, S6, S7)', () {
+    late DriftGoalRepository goalRepo;
+    late DriftHabitRepository habitRepo;
+    late DriftHabitCheckRepository checkRepo;
+    late FakeGoalsRemote goalsRemote;
+    late FakeHabitsRemote habitsRemote;
+    late FakeHabitChecksRemote checksRemote;
+    late SyncService fullSync;
+    int seq = 0;
+
+    setUp(() {
+      seq = 0;
+      goalRepo = DriftGoalRepository(
+        db,
+        clock: () => now,
+        idGenerator: () => 'goal-${++seq}',
+      );
+      habitRepo = DriftHabitRepository(
+        db,
+        clock: () => now,
+        idGenerator: () => 'habit-${++seq}',
+      );
+      checkRepo = DriftHabitCheckRepository(
+        db,
+        clock: () => now,
+        idGenerator: () => 'check-${++seq}',
+      );
+      goalsRemote = FakeGoalsRemote();
+      habitsRemote = FakeHabitsRemote();
+      checksRemote = FakeHabitChecksRemote();
+      fullSync = SyncService(
+        db,
+        remote,
+        goalsRemote: goalsRemote,
+        habitsRemote: habitsRemote,
+        habitChecksRemote: checksRemote,
+      );
+    });
+
+    test(
+      'pushes in dependency order goals -> habits -> habit_checks and stores separate cursors (S6)',
+      () async {
+        final log = <String>[];
+        goalsRemote.onPut = (p) {
+          log.add('goal:${p.id}');
+          return RemoteGoal(
+            id: p.id,
+            areaId: p.areaId,
+            title: p.title,
+            why: p.why,
+            targetDate: p.targetDate,
+            metricCurrent: p.metricCurrent,
+            metricTarget: p.metricTarget,
+            metricUnit: p.metricUnit,
+            weeklyHoursTarget: p.weeklyHoursTarget,
+            status: p.status,
+            updatedAt: p.updatedAt,
+            deletedAt: p.deletedAt,
+            serverUpdatedAt: '2026-11-24T12:05:00.000Z',
+          );
+        };
+        habitsRemote.onPut = (p) {
+          log.add('habit:${p.id}');
+          return RemoteHabit(
+            id: p.id,
+            goalId: p.goalId,
+            title: p.title,
+            frequencyPerWeek: p.frequencyPerWeek,
+            reminderTime: p.reminderTime,
+            status: p.status,
+            updatedAt: p.updatedAt,
+            deletedAt: p.deletedAt,
+            serverUpdatedAt: '2026-11-24T12:05:00.000Z',
+          );
+        };
+        checksRemote.onPut = (p) {
+          log.add('check:${p.id}');
+          return RemoteHabitCheck(
+            id: p.id,
+            habitId: p.habitId,
+            date: p.date,
+            updatedAt: p.updatedAt,
+            deletedAt: p.deletedAt,
+            serverUpdatedAt: '2026-11-24T12:05:00.000Z',
+          );
+        };
+
+        // Enqueue check, then habit, then goal to prove SyncService orders by entity.
+        final check = await checkRepo.checkIn(
+          habitId: 'habit-2',
+          date: DateTime.utc(2026, 11, 24),
+        );
+        final habit = await habitRepo.upsert(
+          goalId: 'goal-3',
+          title: 'Leer 20 min',
+          frequencyPerWeek: 5,
+          reminderTime: '21:00',
+        );
+        final goal = await goalRepo.upsert(
+          areaId: 'area-1',
+          title: 'Leer 12 libros',
+          weeklyHoursTarget: 4,
+        );
+
+        habitsRemote.nextCursor = 'habit-c1';
+        checksRemote.nextCursor = 'check-c1';
+        await fullSync.syncAll();
+
+        expect(log, [
+          'goal:${goal.id}',
+          'habit:${habit.id}',
+          'check:${check.id}',
+        ]);
+        expect(await db.select(db.syncOutbox).get(), isEmpty);
+
+        await fullSync.syncAll();
+        expect(habitsRemote.pulledSince, [null, 'habit-c1']);
+        expect(checksRemote.pulledSince, [null, 'check-c1']);
+      },
+    );
+
+    test(
+      'pull follows last-edit-wins conflict rule for habits and habit_checks (S6)',
+      () async {
+        final goal = await goalRepo.upsert(
+          areaId: 'area-1',
+          title: 'Salud',
+          weeklyHoursTarget: 3,
+        );
+        final hNewer = await habitRepo.upsert(
+          goalId: goal.id,
+          title: 'Local old',
+          frequencyPerWeek: 3,
+        );
+        final hTie = await habitRepo.upsert(
+          goalId: goal.id,
+          title: 'Local tie',
+          frequencyPerWeek: 4,
+        );
+        final check = await checkRepo.checkIn(
+          habitId: hNewer.id,
+          date: DateTime.utc(2026, 11, 24),
+        );
+        await fullSync.syncAll();
+
+        final tNewer = now.add(const Duration(minutes: 5)).toIso8601String();
+        final tTie = now.toIso8601String();
+        habitsRemote.pullResponseHabits = [
+          RemoteHabit(
+            id: hNewer.id,
+            goalId: goal.id,
+            title: 'Server newer',
+            frequencyPerWeek: 6,
+            reminderTime: '08:30',
+            status: 'paused',
+            updatedAt: tNewer,
+            deletedAt: null,
+            serverUpdatedAt: '2026-11-24T13:00:00.000Z',
+          ),
+          RemoteHabit(
+            id: hTie.id,
+            goalId: goal.id,
+            title: 'Server tie',
+            frequencyPerWeek: 1,
+            reminderTime: null,
+            status: 'paused',
+            updatedAt: tTie,
+            deletedAt: null,
+            serverUpdatedAt: '2026-11-24T13:00:01.000Z',
+          ),
+        ];
+        checksRemote.pullResponseChecks = [
+          RemoteHabitCheck(
+            id: check.id,
+            habitId: hNewer.id,
+            date: '2026-11-24',
+            updatedAt: tNewer,
+            deletedAt: tNewer,
+            serverUpdatedAt: '2026-11-24T13:00:02.000Z',
+          ),
+        ];
+
+        await fullSync.syncAll();
+
+        final habits = await habitRepo.watchByGoal(goal.id).first;
+        final byId = {for (final h in habits) h.id: h};
+        expect(byId[hNewer.id]!.title, 'Server newer');
+        expect(byId[hNewer.id]!.frequencyPerWeek, 6);
+        expect(byId[hNewer.id]!.reminderTime, '08:30');
+        expect(byId[hNewer.id]!.status, HabitStatus.paused);
+        expect(byId[hTie.id]!.title, 'Local tie');
+        expect(byId[hTie.id]!.status, HabitStatus.active);
+
+        expect(await checkRepo.watchByHabit(hNewer.id).first, isEmpty);
+      },
+    );
+
+    test(
+      'soft-deleted goal from pull hides its habits locally while preserving habit rows (S7)',
+      () async {
+        final goal = await goalRepo.upsert(
+          areaId: 'area-1',
+          title: 'Carrera',
+          weeklyHoursTarget: 6,
+        );
+        final habit = await habitRepo.upsert(
+          goalId: goal.id,
+          title: 'Practicar algoritmos',
+          frequencyPerWeek: 4,
+        );
+        await fullSync.syncAll();
+
+        final deleteAt = now.add(const Duration(minutes: 5)).toIso8601String();
+        goalsRemote.pullResponseGoals = [
+          RemoteGoal(
+            id: goal.id,
+            areaId: 'area-1',
+            title: 'Carrera',
+            why: null,
+            targetDate: null,
+            metricCurrent: null,
+            metricTarget: null,
+            metricUnit: null,
+            weeklyHoursTarget: 6,
+            status: 'active',
+            updatedAt: deleteAt,
+            deletedAt: deleteAt,
+            serverUpdatedAt: '2026-11-24T13:00:00.000Z',
+          ),
+        ];
+
+        await fullSync.syncAll();
+
+        expect(await habitRepo.watchByGoal(goal.id).first, isEmpty);
+        final row = await (db.select(
+          db.habits,
+        )..where((t) => t.id.equals(habit.id))).getSingle();
+        expect(row.deletedAt, isNull);
+        expect(await db.select(db.syncOutbox).get(), isEmpty);
+      },
+    );
+
+    test(
+      'pull replaces stale local check-in when server has canonical id for same habit and date (S3, S6)',
+      () async {
+        final localCheck = await checkRepo.checkIn(
+          habitId: 'habit-1',
+          date: DateTime.utc(2026, 11, 24),
+        );
+        // Server rejects local duplicate id with 409; SyncService drops outbox entry.
+        checksRemote.putError = const SyncClientException(409);
+        checksRemote.pullResponseChecks = [
+          RemoteHabitCheck(
+            id: 'canonical-server-check',
+            habitId: 'habit-1',
+            date: '2026-11-24',
+            updatedAt: now.add(const Duration(minutes: 1)).toIso8601String(),
+            deletedAt: null,
+            serverUpdatedAt: '2026-11-24T12:10:00.000Z',
+          ),
+        ];
+
+        await fullSync.syncAll();
+
+        final checks = await checkRepo.watchByHabit('habit-1').first;
+        expect(checks, hasLength(1));
+        expect(checks.single.id, 'canonical-server-check');
+        expect(checks.single.id, isNot(localCheck.id));
       },
     );
   });

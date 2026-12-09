@@ -10,6 +10,10 @@ import '../../features/goals/data/drift_goal_action_repository.dart';
 import '../../features/goals/data/drift_goal_repository.dart';
 import '../../features/goals/data/goal_actions_remote.dart';
 import '../../features/goals/data/goals_remote.dart';
+import '../../features/habits/data/drift_habit_check_repository.dart';
+import '../../features/habits/data/drift_habit_repository.dart';
+import '../../features/habits/data/habit_checks_remote.dart';
+import '../../features/habits/data/habits_remote.dart';
 import '../../features/tracking/data/drift_time_entry_repository.dart';
 import '../../features/tracking/data/time_entries_remote.dart';
 import '../db/app_database.dart';
@@ -26,20 +30,28 @@ class SyncService {
     this._areasRemote, {
     GoalsRemote? goalsRemote,
     GoalActionsRemote? goalActionsRemote,
+    HabitsRemote? habitsRemote,
+    HabitChecksRemote? habitChecksRemote,
     TimeBlocksRemote? timeBlocksRemote,
     TimeEntriesRemote? timeEntriesRemote,
     AreaRepository? areaRepository,
     Future<void> Function()? onTimeBlocksPulled,
+    Future<void> Function()? onHabitsPulled,
   }) : _goalsRemote = goalsRemote,
        _goalActionsRemote = goalActionsRemote,
+       _habitsRemote = habitsRemote,
+       _habitChecksRemote = habitChecksRemote,
        _timeBlocksRemote = timeBlocksRemote,
        _timeEntriesRemote = timeEntriesRemote,
        _areaRepository = areaRepository ?? DriftAreaRepository(_db),
-       _onTimeBlocksPulled = onTimeBlocksPulled;
+       _onTimeBlocksPulled = onTimeBlocksPulled,
+       _onHabitsPulled = onHabitsPulled;
 
   static const _areaEntity = DriftAreaRepository.entityName;
   static const _goalEntity = DriftGoalRepository.entityName;
   static const _goalActionEntity = DriftGoalActionRepository.entityName;
+  static const _habitEntity = DriftHabitRepository.entityName;
+  static const _habitCheckEntity = DriftHabitCheckRepository.entityName;
   static const _timeBlockEntity = DriftTimeBlockRepository.entityName;
   static const _timeEntryEntity = DriftTimeEntryRepository.entityName;
 
@@ -47,14 +59,17 @@ class SyncService {
   final AreasRemote _areasRemote;
   final GoalsRemote? _goalsRemote;
   final GoalActionsRemote? _goalActionsRemote;
+  final HabitsRemote? _habitsRemote;
+  final HabitChecksRemote? _habitChecksRemote;
   final TimeBlocksRemote? _timeBlocksRemote;
   final TimeEntriesRemote? _timeEntriesRemote;
   final AreaRepository _areaRepository;
   final Future<void> Function()? _onTimeBlocksPulled;
+  final Future<void> Function()? _onHabitsPulled;
   Future<void>? _inFlight;
 
   /// Pushes queued local changes and pulls remote changes in order:
-  /// areas, goals, goal actions, time blocks, time entries.
+  /// areas, goals, goal actions, habits, habit checks, time blocks, time entries.
   Future<void> syncAll() {
     return _inFlight ??= _run().whenComplete(() => _inFlight = null);
   }
@@ -66,6 +81,8 @@ class SyncService {
     if (!await _pushAreas()) return;
     if (!await _pushGoals()) return;
     if (!await _pushGoalActions()) return;
+    if (!await _pushHabits()) return;
+    if (!await _pushHabitChecks()) return;
     if (!await _pushTimeBlocks()) return;
     if (!await _pushTimeEntries()) return;
 
@@ -76,8 +93,25 @@ class SyncService {
       if (seeded && !await _pushAreas()) return;
     }
 
-    if (await _pullGoals() == _PullOutcome.networkError) return;
+    var habitContextChanged = false;
+    final goalPull = await _pullGoals(
+      onChanged: () => habitContextChanged = true,
+    );
+    if (goalPull == _PullOutcome.networkError) return;
     if (await _pullGoalActions() == _PullOutcome.networkError) return;
+    if (await _pullHabits(onChanged: () => habitContextChanged = true) ==
+        _PullOutcome.networkError) {
+      if (habitContextChanged) await _onHabitsPulled?.call();
+      return;
+    }
+    if (await _pullHabitChecks(onChanged: () => habitContextChanged = true) ==
+        _PullOutcome.networkError) {
+      if (habitContextChanged) await _onHabitsPulled?.call();
+      return;
+    }
+    if (habitContextChanged) {
+      await _onHabitsPulled?.call();
+    }
     if (await _pullTimeBlocks() == _PullOutcome.networkError) return;
     await _pullTimeEntries();
   }
@@ -149,6 +183,51 @@ class SyncService {
         ),
       ),
       upsertRemote: _upsertRemoteGoalAction,
+    );
+  }
+
+  Future<bool> _pushHabits() {
+    final remote = _habitsRemote;
+    if (remote == null) return Future.value(true);
+    return _pushEntity<HabitRow, RemoteHabit>(
+      entity: _habitEntity,
+      findLocal: (id) => (_db.select(
+        _db.habits,
+      )..where((t) => t.id.equals(id))).getSingleOrNull(),
+      pushRemote: (row) => remote.putHabit(
+        HabitPushPayload(
+          id: row.id,
+          goalId: row.goalId,
+          title: row.title,
+          frequencyPerWeek: row.frequencyPerWeek,
+          reminderTime: row.reminderTime,
+          status: row.status,
+          updatedAt: row.updatedAt,
+          deletedAt: row.deletedAt,
+        ),
+      ),
+      upsertRemote: _upsertRemoteHabit,
+    );
+  }
+
+  Future<bool> _pushHabitChecks() {
+    final remote = _habitChecksRemote;
+    if (remote == null) return Future.value(true);
+    return _pushEntity<HabitCheckRow, RemoteHabitCheck>(
+      entity: _habitCheckEntity,
+      findLocal: (id) => (_db.select(
+        _db.habitChecks,
+      )..where((t) => t.id.equals(id))).getSingleOrNull(),
+      pushRemote: (row) => remote.putHabitCheck(
+        HabitCheckPushPayload(
+          id: row.id,
+          habitId: row.habitId,
+          date: row.date,
+          updatedAt: row.updatedAt,
+          deletedAt: row.deletedAt,
+        ),
+      ),
+      upsertRemote: _upsertRemoteHabitCheck,
     );
   }
 
@@ -236,7 +315,7 @@ class SyncService {
     return true;
   }
 
-  Future<_PullOutcome> _pullGoals() {
+  Future<_PullOutcome> _pullGoals({void Function()? onChanged}) {
     final remote = _goalsRemote;
     if (remote == null) return Future.value(_PullOutcome.succeeded);
     return _pullEntity<RemoteGoal>(
@@ -253,7 +332,10 @@ class SyncService {
         )..where((t) => t.id.equals(id))).getSingleOrNull();
         return row?.updatedAt;
       },
-      upsertRemote: _upsertRemoteGoal,
+      upsertRemote: (item) {
+        onChanged?.call();
+        return _upsertRemoteGoal(item);
+      },
     );
   }
 
@@ -275,6 +357,54 @@ class SyncService {
         return row?.updatedAt;
       },
       upsertRemote: _upsertRemoteGoalAction,
+    );
+  }
+
+  Future<_PullOutcome> _pullHabits({void Function()? onChanged}) {
+    final remote = _habitsRemote;
+    if (remote == null) return Future.value(_PullOutcome.succeeded);
+    return _pullEntity<RemoteHabit>(
+      entity: _habitEntity,
+      pullRemote: (since) async {
+        final response = await remote.pullHabits(since: since);
+        return (items: response.habits, cursor: response.cursor);
+      },
+      remoteId: (item) => item.id,
+      remoteUpdatedAt: (item) => item.updatedAt,
+      findLocalUpdatedAt: (id) async {
+        final row = await (_db.select(
+          _db.habits,
+        )..where((t) => t.id.equals(id))).getSingleOrNull();
+        return row?.updatedAt;
+      },
+      upsertRemote: (item) {
+        onChanged?.call();
+        return _upsertRemoteHabit(item);
+      },
+    );
+  }
+
+  Future<_PullOutcome> _pullHabitChecks({void Function()? onChanged}) {
+    final remote = _habitChecksRemote;
+    if (remote == null) return Future.value(_PullOutcome.succeeded);
+    return _pullEntity<RemoteHabitCheck>(
+      entity: _habitCheckEntity,
+      pullRemote: (since) async {
+        final response = await remote.pullHabitChecks(since: since);
+        return (items: response.habitChecks, cursor: response.cursor);
+      },
+      remoteId: (item) => item.id,
+      remoteUpdatedAt: (item) => item.updatedAt,
+      findLocalUpdatedAt: (id) async {
+        final row = await (_db.select(
+          _db.habitChecks,
+        )..where((t) => t.id.equals(id))).getSingleOrNull();
+        return row?.updatedAt;
+      },
+      upsertRemote: (item) {
+        onChanged?.call();
+        return _upsertRemoteHabitCheck(item);
+      },
     );
   }
 
@@ -511,6 +641,60 @@ class SyncService {
             updatedAt: action.updatedAt,
             deletedAt: Value(action.deletedAt),
             serverUpdatedAt: Value(action.serverUpdatedAt),
+          ),
+        );
+  }
+
+  Future<void> _upsertRemoteHabit(RemoteHabit habit) async {
+    await _db
+        .into(_db.habits)
+        .insertOnConflictUpdate(
+          HabitsCompanion.insert(
+            id: habit.id,
+            goalId: habit.goalId,
+            title: habit.title,
+            frequencyPerWeek: habit.frequencyPerWeek,
+            reminderTime: Value(habit.reminderTime),
+            status: habit.status,
+            updatedAt: habit.updatedAt,
+            deletedAt: Value(habit.deletedAt),
+            serverUpdatedAt: Value(habit.serverUpdatedAt),
+          ),
+        );
+  }
+
+  Future<void> _upsertRemoteHabitCheck(RemoteHabitCheck check) async {
+    final conflicting =
+        await (_db.select(_db.habitChecks)..where(
+              (t) =>
+                  t.habitId.equals(check.habitId) &
+                  t.date.equals(check.date) &
+                  t.id.equals(check.id).not(),
+            ))
+            .getSingleOrNull();
+    if (conflicting != null) {
+      final pendingConflicting =
+          await (_db.select(_db.syncOutbox)..where(
+                (t) =>
+                    t.entity.equals(_habitCheckEntity) &
+                    t.entityId.equals(conflicting.id),
+              ))
+              .get();
+      if (pendingConflicting.isNotEmpty) return;
+      await (_db.delete(
+        _db.habitChecks,
+      )..where((t) => t.id.equals(conflicting.id))).go();
+    }
+    await _db
+        .into(_db.habitChecks)
+        .insertOnConflictUpdate(
+          HabitChecksCompanion.insert(
+            id: check.id,
+            habitId: check.habitId,
+            date: check.date,
+            updatedAt: check.updatedAt,
+            deletedAt: Value(check.deletedAt),
+            serverUpdatedAt: Value(check.serverUpdatedAt),
           ),
         );
   }

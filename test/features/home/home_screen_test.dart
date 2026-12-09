@@ -56,6 +56,12 @@ void main() {
           timeEntriesRemoteProvider.overrideWithValue(
             FakeTimeEntriesRemote()..putError = const SyncNetworkException(),
           ),
+          habitsRemoteProvider.overrideWithValue(
+            FakeHabitsRemote()..putError = const SyncNetworkException(),
+          ),
+          habitChecksRemoteProvider.overrideWithValue(
+            FakeHabitChecksRemote()..putError = const SyncNetworkException(),
+          ),
           connectivityStreamProvider.overrideWith(
             (ref) => const Stream.empty(),
           ),
@@ -884,6 +890,12 @@ void main() {
             ),
             timeEntriesRemoteProvider.overrideWithValue(
               FakeTimeEntriesRemote()..putError = const SyncNetworkException(),
+            ),
+            habitsRemoteProvider.overrideWithValue(
+              FakeHabitsRemote()..putError = const SyncNetworkException(),
+            ),
+            habitChecksRemoteProvider.overrideWithValue(
+              FakeHabitChecksRemote()..putError = const SyncNetworkException(),
             ),
             connectivityStreamProvider.overrideWith(
               (ref) => const Stream.empty(),

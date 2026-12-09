@@ -25,6 +25,10 @@ void main() {
       ..putError = const SyncNetworkException();
     final actionsRemote = FakeGoalActionsRemote()
       ..putError = const SyncNetworkException();
+    final habitsRemote = FakeHabitsRemote()
+      ..putError = const SyncNetworkException();
+    final habitChecksRemote = FakeHabitChecksRemote()
+      ..putError = const SyncNetworkException();
 
     await tester.pumpWidget(
       ProviderScope(
@@ -33,6 +37,8 @@ void main() {
           areasRemoteProvider.overrideWithValue(areasRemote),
           goalsRemoteProvider.overrideWithValue(goalsRemote),
           goalActionsRemoteProvider.overrideWithValue(actionsRemote),
+          habitsRemoteProvider.overrideWithValue(habitsRemote),
+          habitChecksRemoteProvider.overrideWithValue(habitChecksRemote),
           connectivityStreamProvider.overrideWith(
             (ref) => const Stream.empty(),
           ),

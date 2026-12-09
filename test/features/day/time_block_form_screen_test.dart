@@ -40,6 +40,12 @@ void main() {
           timeBlocksRemoteProvider.overrideWithValue(
             FakeTimeBlocksRemote()..putError = const SyncNetworkException(),
           ),
+          habitsRemoteProvider.overrideWithValue(
+            FakeHabitsRemote()..putError = const SyncNetworkException(),
+          ),
+          habitChecksRemoteProvider.overrideWithValue(
+            FakeHabitChecksRemote()..putError = const SyncNetworkException(),
+          ),
           connectivityStreamProvider.overrideWith(
             (ref) => const Stream.empty(),
           ),

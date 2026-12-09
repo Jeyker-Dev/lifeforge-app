@@ -23,6 +23,14 @@ import '../../features/goals/domain/goal.dart';
 import '../../features/goals/domain/goal_action.dart';
 import '../../features/goals/domain/goal_action_repository.dart';
 import '../../features/goals/domain/goal_repository.dart';
+import '../../features/habits/data/drift_habit_check_repository.dart';
+import '../../features/habits/data/drift_habit_repository.dart';
+import '../../features/habits/data/habit_checks_remote.dart';
+import '../../features/habits/data/habits_remote.dart';
+import '../../features/habits/domain/habit.dart';
+import '../../features/habits/domain/habit_check.dart';
+import '../../features/habits/domain/habit_check_repository.dart';
+import '../../features/habits/domain/habit_repository.dart';
 import '../../features/tracking/data/drift_running_timer_repository.dart';
 import '../../features/tracking/data/drift_time_entry_repository.dart';
 import '../../features/tracking/data/time_entries_remote.dart';
@@ -55,6 +63,14 @@ final timeEntriesRemoteProvider = Provider<TimeEntriesRemote>(
   (ref) => HttpTimeEntriesRemote(ref.watch(apiClientProvider)),
 );
 
+final habitsRemoteProvider = Provider<HabitsRemote>(
+  (ref) => HttpHabitsRemote(ref.watch(apiClientProvider)),
+);
+
+final habitChecksRemoteProvider = Provider<HabitChecksRemote>(
+  (ref) => HttpHabitChecksRemote(ref.watch(apiClientProvider)),
+);
+
 final localNotificationClientProvider = Provider<LocalNotificationClient>(
   (ref) => FlutterLocalNotificationClient(),
 );
@@ -73,6 +89,8 @@ final syncServiceProvider = Provider<SyncService>(
     ref.watch(areasRemoteProvider),
     goalsRemote: ref.watch(goalsRemoteProvider),
     goalActionsRemote: ref.watch(goalActionsRemoteProvider),
+    habitsRemote: ref.watch(habitsRemoteProvider),
+    habitChecksRemote: ref.watch(habitChecksRemoteProvider),
     timeBlocksRemote: ref.watch(timeBlocksRemoteProvider),
     timeEntriesRemote: ref.watch(timeEntriesRemoteProvider),
     onTimeBlocksPulled: () =>
@@ -101,6 +119,21 @@ final goalActionRepositoryProvider = Provider<GoalActionRepository>((ref) {
   final db = ref.watch(appDatabaseProvider);
   final sync = ref.watch(syncServiceProvider);
   return DriftGoalActionRepository(
+    db,
+    onWrite: () => unawaited(sync.syncAll()),
+  );
+});
+
+final habitRepositoryProvider = Provider<HabitRepository>((ref) {
+  final db = ref.watch(appDatabaseProvider);
+  final sync = ref.watch(syncServiceProvider);
+  return DriftHabitRepository(db, onWrite: () => unawaited(sync.syncAll()));
+});
+
+final habitCheckRepositoryProvider = Provider<HabitCheckRepository>((ref) {
+  final db = ref.watch(appDatabaseProvider);
+  final sync = ref.watch(syncServiceProvider);
+  return DriftHabitCheckRepository(
     db,
     onWrite: () => unawaited(sync.syncAll()),
   );
@@ -151,6 +184,16 @@ final goalActionsStreamProvider =
 final goalActionCountsStreamProvider =
     StreamProvider<Map<String, ({int done, int total})>>(
       (ref) => ref.watch(goalActionRepositoryProvider).watchCountsByGoal(),
+    );
+
+final habitsByGoalStreamProvider = StreamProvider.family<List<Habit>, String>(
+  (ref, goalId) => ref.watch(habitRepositoryProvider).watchByGoal(goalId),
+);
+
+final habitChecksByGoalStreamProvider =
+    StreamProvider.family<List<HabitCheck>, String>(
+      (ref, goalId) =>
+          ref.watch(habitCheckRepositoryProvider).watchByGoal(goalId),
     );
 
 final timeBlocksByDateStreamProvider =

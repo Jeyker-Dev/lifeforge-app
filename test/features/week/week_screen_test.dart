@@ -59,6 +59,16 @@ void main() {
           goalActionsRemoteProvider.overrideWithValue(actionsRemote),
           timeBlocksRemoteProvider.overrideWithValue(blocksRemote),
           timeEntriesRemoteProvider.overrideWithValue(entriesRemote),
+          habitsRemoteProvider.overrideWithValue(
+            FakeHabitsRemote()
+              ..putError = const SyncNetworkException()
+              ..pullError = const SyncNetworkException(),
+          ),
+          habitChecksRemoteProvider.overrideWithValue(
+            FakeHabitChecksRemote()
+              ..putError = const SyncNetworkException()
+              ..pullError = const SyncNetworkException(),
+          ),
           todayDateProvider.overrideWithValue(todayOverride ?? today),
           connectivityStreamProvider.overrideWith(
             (ref) => const Stream.empty(),
