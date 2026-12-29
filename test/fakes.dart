@@ -8,6 +8,7 @@ import 'package:lifeforge/features/goals/data/goal_actions_remote.dart';
 import 'package:lifeforge/features/goals/data/goals_remote.dart';
 import 'package:lifeforge/features/habits/data/habit_checks_remote.dart';
 import 'package:lifeforge/features/habits/data/habits_remote.dart';
+import 'package:lifeforge/features/review/data/weekly_reviews_remote.dart';
 import 'package:lifeforge/features/tracking/data/time_entries_remote.dart';
 
 class InMemoryTokenStore implements TokenStore {
@@ -343,6 +344,44 @@ class FakeHabitChecksRemote implements HabitChecksRemote {
     if (pullError != null) throw pullError!;
     return HabitChecksPullResponse(
       habitChecks: pullResponseChecks,
+      cursor: nextCursor,
+    );
+  }
+}
+
+class FakeWeeklyReviewsRemote implements WeeklyReviewsRemote {
+  Exception? putError;
+  Exception? pullError;
+  final List<WeeklyReviewPushPayload> pushed = [];
+  final List<String?> pulledSince = [];
+  List<RemoteWeeklyReview> pullResponseReviews = [];
+  String? nextCursor;
+  RemoteWeeklyReview Function(WeeklyReviewPushPayload payload)? onPut;
+
+  @override
+  Future<RemoteWeeklyReview> putWeeklyReview(
+    WeeklyReviewPushPayload payload,
+  ) async {
+    pushed.add(payload);
+    if (putError != null) throw putError!;
+    if (onPut != null) return onPut!(payload);
+    return RemoteWeeklyReview(
+      id: payload.id,
+      weekStart: payload.weekStart,
+      neglectedAreas: payload.neglectedAreas,
+      lesson: payload.lesson,
+      updatedAt: payload.updatedAt,
+      deletedAt: payload.deletedAt,
+      serverUpdatedAt: '2026-12-09T12:05:00.000Z',
+    );
+  }
+
+  @override
+  Future<WeeklyReviewsPullResponse> pullWeeklyReviews({String? since}) async {
+    pulledSince.add(since);
+    if (pullError != null) throw pullError!;
+    return WeeklyReviewsPullResponse(
+      weeklyReviews: pullResponseReviews,
       cursor: nextCursor,
     );
   }

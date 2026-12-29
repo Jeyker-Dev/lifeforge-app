@@ -590,7 +590,7 @@ void main() {
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
 
-      expect(db.schemaVersion, 6);
+      expect(db.schemaVersion, 7);
       expect(await db.select(db.runningTimers).get(), isEmpty);
 
       await db
@@ -670,7 +670,7 @@ void main() {
       final db = AppDatabase(NativeDatabase(dbFile));
       addTearDown(db.close);
 
-      expect(db.schemaVersion, 6);
+      expect(db.schemaVersion, 7);
       expect((await db.select(db.areas).get()).single.id, 'area-1');
       final existingGoal = (await db.select(db.goals).get()).single;
       expect(existingGoal.id, 'goal-1');
@@ -727,6 +727,103 @@ void main() {
                 habitId: 'habit-1',
                 date: '2026-12-09',
                 updatedAt: '2026-12-09T12:01:00.000Z',
+              ),
+            ),
+        throwsException,
+      );
+    },
+  );
+
+  test(
+    'migrating from schema v6 to v7 preserves rows and creates weekly_reviews',
+    () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'lifeforge_migration_v6_',
+      );
+      addTearDown(() => tempDir.delete(recursive: true));
+      final dbFile = File('${tempDir.path}/lifeforge.sqlite');
+
+      final v6 = _V6Database(NativeDatabase(dbFile));
+      await v6.customInsert(
+        '''
+        INSERT INTO areas (id, name, color, position, updated_at, deleted_at, server_updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ''',
+        variables: [
+          Variable.withString('area-1'),
+          Variable.withString('Salud'),
+          Variable.withString('#E07A5F'),
+          Variable.withInt(0),
+          Variable.withString('2026-12-01T12:00:00.000Z'),
+          const Variable<String>(null),
+          Variable.withString('2026-12-01T12:00:01.000Z'),
+        ],
+      );
+      await v6.customInsert(
+        '''
+        INSERT INTO habits (id, goal_id, title, frequency_per_week, reminder_time, status, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ''',
+        variables: [
+          Variable.withString('habit-1'),
+          Variable.withString('goal-1'),
+          Variable.withString('Meditar'),
+          Variable.withInt(5),
+          Variable.withString('08:00'),
+          Variable.withString('active'),
+          Variable.withString('2026-12-09T08:00:00.000Z'),
+        ],
+      );
+      await v6.customInsert(
+        'INSERT INTO sync_cursors (entity, cursor) VALUES (?, ?)',
+        variables: [
+          Variable.withString('habit'),
+          Variable.withString('cursor-habit-v6'),
+        ],
+      );
+      await v6.close();
+
+      final db = AppDatabase(NativeDatabase(dbFile));
+      addTearDown(db.close);
+
+      expect(db.schemaVersion, 7);
+      expect((await db.select(db.areas).get()).single.id, 'area-1');
+      expect((await db.select(db.habits).get()).single.title, 'Meditar');
+      expect(
+        (await db.select(db.syncCursors).get()).single.cursor,
+        'cursor-habit-v6',
+      );
+      expect(await db.select(db.weeklyReviews).get(), isEmpty);
+
+      await db
+          .into(db.weeklyReviews)
+          .insert(
+            WeeklyReviewsCompanion.insert(
+              id: 'review-1',
+              weekStart: '2026-12-07',
+              neglectedAreas: '[{"area_id":"area-1","reason":"no_time"}]',
+              lesson: const Value('Agendar llamadas antes de cenar'),
+              updatedAt: '2026-12-13T20:00:00.000Z',
+            ),
+          );
+      final review = (await db.select(db.weeklyReviews).get()).single;
+      expect(review.id, 'review-1');
+      expect(review.weekStart, '2026-12-07');
+      expect(review.neglectedAreas, contains('no_time'));
+      expect(review.lesson, 'Agendar llamadas antes de cenar');
+      expect(review.deletedAt, isNull);
+      expect(review.serverUpdatedAt, isNull);
+
+      // Enforces S2: at most one review per week.
+      await expectLater(
+        () => db
+            .into(db.weeklyReviews)
+            .insert(
+              WeeklyReviewsCompanion.insert(
+                id: 'review-duplicate',
+                weekStart: '2026-12-07',
+                neglectedAreas: '[]',
+                updatedAt: '2026-12-13T21:00:00.000Z',
               ),
             ),
         throwsException,
@@ -1031,6 +1128,138 @@ class _V5Database extends GeneratedDatabase {
           started_at TEXT NOT NULL,
           goal_id TEXT NULL,
           block_id TEXT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE sync_outbox (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          entity TEXT NOT NULL,
+          entity_id TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE sync_cursors (
+          entity TEXT NOT NULL PRIMARY KEY,
+          cursor TEXT NOT NULL
+        )
+      ''');
+    },
+  );
+}
+
+class _V6Database extends GeneratedDatabase {
+  _V6Database(super.e);
+
+  @override
+  int get schemaVersion => 6;
+
+  @override
+  List<TableInfo<Table, dynamic>> get allTables => const [];
+
+  @override
+  MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) async {
+      await customStatement('''
+        CREATE TABLE areas (
+          id TEXT NOT NULL PRIMARY KEY,
+          name TEXT NOT NULL,
+          color TEXT NOT NULL,
+          position INTEGER NOT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT NULL,
+          server_updated_at TEXT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE goals (
+          id TEXT NOT NULL PRIMARY KEY,
+          area_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          why TEXT NULL,
+          target_date TEXT NULL,
+          metric_current REAL NULL,
+          metric_target REAL NULL,
+          metric_unit TEXT NULL,
+          weekly_hours_target REAL NOT NULL,
+          status TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT NULL,
+          server_updated_at TEXT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE goal_actions (
+          id TEXT NOT NULL PRIMARY KEY,
+          goal_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          done INTEGER NOT NULL,
+          position INTEGER NOT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT NULL,
+          server_updated_at TEXT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE time_blocks (
+          id TEXT NOT NULL PRIMARY KEY,
+          date TEXT NOT NULL,
+          start_at TEXT NOT NULL,
+          end_at TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          goal_id TEXT NULL,
+          goal_action_id TEXT NULL,
+          protected_kind TEXT NULL,
+          title TEXT NOT NULL,
+          note TEXT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT NULL,
+          server_updated_at TEXT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE time_entries (
+          id TEXT NOT NULL PRIMARY KEY,
+          started_at TEXT NOT NULL,
+          ended_at TEXT NOT NULL,
+          goal_id TEXT NULL,
+          block_id TEXT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT NULL,
+          server_updated_at TEXT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE running_timers (
+          id TEXT NOT NULL PRIMARY KEY,
+          started_at TEXT NOT NULL,
+          goal_id TEXT NULL,
+          block_id TEXT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE habits (
+          id TEXT NOT NULL PRIMARY KEY,
+          goal_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          frequency_per_week INTEGER NOT NULL,
+          reminder_time TEXT NULL,
+          status TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT NULL,
+          server_updated_at TEXT NULL
+        )
+      ''');
+      await customStatement('''
+        CREATE TABLE habit_checks (
+          id TEXT NOT NULL PRIMARY KEY,
+          habit_id TEXT NOT NULL,
+          date TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          deleted_at TEXT NULL,
+          server_updated_at TEXT NULL,
+          UNIQUE (habit_id, date)
         )
       ''');
       await customStatement('''

@@ -32,6 +32,10 @@ import '../../features/habits/domain/habit_check.dart';
 import '../../features/habits/domain/habit_check_repository.dart';
 import '../../features/habits/domain/habit_notification_scheduler.dart';
 import '../../features/habits/domain/habit_repository.dart';
+import '../../features/review/data/drift_weekly_review_repository.dart';
+import '../../features/review/data/weekly_reviews_remote.dart';
+import '../../features/review/domain/weekly_review.dart';
+import '../../features/review/domain/weekly_review_repository.dart';
 import '../../features/tracking/data/drift_running_timer_repository.dart';
 import '../../features/tracking/data/drift_time_entry_repository.dart';
 import '../../features/tracking/data/time_entries_remote.dart';
@@ -72,6 +76,10 @@ final habitChecksRemoteProvider = Provider<HabitChecksRemote>(
   (ref) => HttpHabitChecksRemote(ref.watch(apiClientProvider)),
 );
 
+final weeklyReviewsRemoteProvider = Provider<WeeklyReviewsRemote>(
+  (ref) => HttpWeeklyReviewsRemote(ref.watch(apiClientProvider)),
+);
+
 final localNotificationClientProvider = Provider<LocalNotificationClient>(
   (ref) => FlutterLocalNotificationClient(),
 );
@@ -100,6 +108,7 @@ final syncServiceProvider = Provider<SyncService>(
     goalActionsRemote: ref.watch(goalActionsRemoteProvider),
     habitsRemote: ref.watch(habitsRemoteProvider),
     habitChecksRemote: ref.watch(habitChecksRemoteProvider),
+    weeklyReviewsRemote: ref.watch(weeklyReviewsRemoteProvider),
     timeBlocksRemote: ref.watch(timeBlocksRemoteProvider),
     timeEntriesRemote: ref.watch(timeEntriesRemoteProvider),
     onTimeBlocksPulled: () =>
@@ -158,6 +167,19 @@ final habitCheckRepositoryProvider = Provider<HabitCheckRepository>((ref) {
     onChecksChanged: scheduler.rescheduleAll,
   );
 });
+
+final weeklyReviewRepositoryProvider = Provider<WeeklyReviewRepository>((ref) {
+  final db = ref.watch(appDatabaseProvider);
+  final sync = ref.watch(syncServiceProvider);
+  return DriftWeeklyReviewRepository(
+    db,
+    onWrite: () => unawaited(sync.syncAll()),
+  );
+});
+
+final weeklyReviewsStreamProvider = StreamProvider<List<WeeklyReview>>(
+  (ref) => ref.watch(weeklyReviewRepositoryProvider).watchAll(),
+);
 
 final timeBlockRepositoryProvider = Provider<TimeBlockRepository>((ref) {
   final db = ref.watch(appDatabaseProvider);

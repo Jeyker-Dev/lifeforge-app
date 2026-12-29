@@ -14,6 +14,8 @@ import '../../features/habits/data/drift_habit_check_repository.dart';
 import '../../features/habits/data/drift_habit_repository.dart';
 import '../../features/habits/data/habit_checks_remote.dart';
 import '../../features/habits/data/habits_remote.dart';
+import '../../features/review/data/drift_weekly_review_repository.dart';
+import '../../features/review/data/weekly_reviews_remote.dart';
 import '../../features/tracking/data/drift_time_entry_repository.dart';
 import '../../features/tracking/data/time_entries_remote.dart';
 import '../db/app_database.dart';
@@ -32,6 +34,7 @@ class SyncService {
     GoalActionsRemote? goalActionsRemote,
     HabitsRemote? habitsRemote,
     HabitChecksRemote? habitChecksRemote,
+    WeeklyReviewsRemote? weeklyReviewsRemote,
     TimeBlocksRemote? timeBlocksRemote,
     TimeEntriesRemote? timeEntriesRemote,
     AreaRepository? areaRepository,
@@ -41,6 +44,7 @@ class SyncService {
        _goalActionsRemote = goalActionsRemote,
        _habitsRemote = habitsRemote,
        _habitChecksRemote = habitChecksRemote,
+       _weeklyReviewsRemote = weeklyReviewsRemote,
        _timeBlocksRemote = timeBlocksRemote,
        _timeEntriesRemote = timeEntriesRemote,
        _areaRepository = areaRepository ?? DriftAreaRepository(_db),
@@ -52,6 +56,7 @@ class SyncService {
   static const _goalActionEntity = DriftGoalActionRepository.entityName;
   static const _habitEntity = DriftHabitRepository.entityName;
   static const _habitCheckEntity = DriftHabitCheckRepository.entityName;
+  static const _weeklyReviewEntity = DriftWeeklyReviewRepository.entityName;
   static const _timeBlockEntity = DriftTimeBlockRepository.entityName;
   static const _timeEntryEntity = DriftTimeEntryRepository.entityName;
 
@@ -61,6 +66,7 @@ class SyncService {
   final GoalActionsRemote? _goalActionsRemote;
   final HabitsRemote? _habitsRemote;
   final HabitChecksRemote? _habitChecksRemote;
+  final WeeklyReviewsRemote? _weeklyReviewsRemote;
   final TimeBlocksRemote? _timeBlocksRemote;
   final TimeEntriesRemote? _timeEntriesRemote;
   final AreaRepository _areaRepository;
@@ -69,7 +75,7 @@ class SyncService {
   Future<void>? _inFlight;
 
   /// Pushes queued local changes and pulls remote changes in order:
-  /// areas, goals, goal actions, habits, habit checks, time blocks, time entries.
+  /// areas, goals, goal actions, habits, habit checks, weekly reviews, time blocks, time entries.
   Future<void> syncAll() {
     return _inFlight ??= _run().whenComplete(() => _inFlight = null);
   }
@@ -83,6 +89,7 @@ class SyncService {
     if (!await _pushGoalActions()) return;
     if (!await _pushHabits()) return;
     if (!await _pushHabitChecks()) return;
+    if (!await _pushWeeklyReviews()) return;
     if (!await _pushTimeBlocks()) return;
     if (!await _pushTimeEntries()) return;
 
@@ -112,6 +119,7 @@ class SyncService {
     if (habitContextChanged) {
       await _onHabitsPulled?.call();
     }
+    if (await _pullWeeklyReviews() == _PullOutcome.networkError) return;
     if (await _pullTimeBlocks() == _PullOutcome.networkError) return;
     await _pullTimeEntries();
   }
@@ -228,6 +236,28 @@ class SyncService {
         ),
       ),
       upsertRemote: _upsertRemoteHabitCheck,
+    );
+  }
+
+  Future<bool> _pushWeeklyReviews() {
+    final remote = _weeklyReviewsRemote;
+    if (remote == null) return Future.value(true);
+    return _pushEntity<WeeklyReviewRow, RemoteWeeklyReview>(
+      entity: _weeklyReviewEntity,
+      findLocal: (id) => (_db.select(
+        _db.weeklyReviews,
+      )..where((t) => t.id.equals(id))).getSingleOrNull(),
+      pushRemote: (row) => remote.putWeeklyReview(
+        WeeklyReviewPushPayload(
+          id: row.id,
+          weekStart: row.weekStart,
+          neglectedAreas: decodeNeglectedAreas(row.neglectedAreas),
+          lesson: row.lesson,
+          updatedAt: row.updatedAt,
+          deletedAt: row.deletedAt,
+        ),
+      ),
+      upsertRemote: _upsertRemoteWeeklyReview,
     );
   }
 
@@ -405,6 +435,27 @@ class SyncService {
         onChanged?.call();
         return _upsertRemoteHabitCheck(item);
       },
+    );
+  }
+
+  Future<_PullOutcome> _pullWeeklyReviews() {
+    final remote = _weeklyReviewsRemote;
+    if (remote == null) return Future.value(_PullOutcome.succeeded);
+    return _pullEntity<RemoteWeeklyReview>(
+      entity: _weeklyReviewEntity,
+      pullRemote: (since) async {
+        final response = await remote.pullWeeklyReviews(since: since);
+        return (items: response.weeklyReviews, cursor: response.cursor);
+      },
+      remoteId: (item) => item.id,
+      remoteUpdatedAt: (item) => item.updatedAt,
+      findLocalUpdatedAt: (id) async {
+        final row = await (_db.select(
+          _db.weeklyReviews,
+        )..where((t) => t.id.equals(id))).getSingleOrNull();
+        return row?.updatedAt;
+      },
+      upsertRemote: _upsertRemoteWeeklyReview,
     );
   }
 
@@ -695,6 +746,45 @@ class SyncService {
             updatedAt: check.updatedAt,
             deletedAt: Value(check.deletedAt),
             serverUpdatedAt: Value(check.serverUpdatedAt),
+          ),
+        );
+  }
+
+  /// Applies a canonical review. The API keeps one review per week, so a
+  /// local row with a different id for the same week (for example after a 409
+  /// on push) yields to the server copy unless it still has pending changes.
+  Future<void> _upsertRemoteWeeklyReview(RemoteWeeklyReview review) async {
+    final conflicting =
+        await (_db.select(_db.weeklyReviews)..where(
+              (t) =>
+                  t.weekStart.equals(review.weekStart) &
+                  t.id.equals(review.id).not(),
+            ))
+            .getSingleOrNull();
+    if (conflicting != null) {
+      final pendingConflicting =
+          await (_db.select(_db.syncOutbox)..where(
+                (t) =>
+                    t.entity.equals(_weeklyReviewEntity) &
+                    t.entityId.equals(conflicting.id),
+              ))
+              .get();
+      if (pendingConflicting.isNotEmpty) return;
+      await (_db.delete(
+        _db.weeklyReviews,
+      )..where((t) => t.id.equals(conflicting.id))).go();
+    }
+    await _db
+        .into(_db.weeklyReviews)
+        .insertOnConflictUpdate(
+          WeeklyReviewsCompanion.insert(
+            id: review.id,
+            weekStart: review.weekStart,
+            neglectedAreas: encodeNeglectedAreas(review.neglectedAreas),
+            lesson: Value(review.lesson),
+            updatedAt: review.updatedAt,
+            deletedAt: Value(review.deletedAt),
+            serverUpdatedAt: Value(review.serverUpdatedAt),
           ),
         );
   }

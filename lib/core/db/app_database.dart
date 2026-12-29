@@ -144,6 +144,28 @@ class HabitChecks extends Table {
   ];
 }
 
+/// Local cache of weekly reviews (at most one per week, S2).
+@DataClassName('WeeklyReviewRow')
+class WeeklyReviews extends Table {
+  TextColumn get id => text()();
+  TextColumn get weekStart => text()();
+
+  /// JSON array of `{area_id, reason}` objects.
+  TextColumn get neglectedAreas => text()();
+  TextColumn get lesson => text().nullable()();
+  TextColumn get updatedAt => text()();
+  TextColumn get deletedAt => text().nullable()();
+  TextColumn get serverUpdatedAt => text().nullable()();
+
+  @override
+  Set<Column<Object>> get primaryKey => {id};
+
+  @override
+  List<Set<Column<Object>>> get uniqueKeys => [
+    {weekStart},
+  ];
+}
+
 /// Queue of entities that have local changes waiting to be pushed to the API.
 @DataClassName('SyncOutboxRow')
 class SyncOutbox extends Table {
@@ -173,6 +195,7 @@ class SyncCursors extends Table {
     RunningTimers,
     Habits,
     HabitChecks,
+    WeeklyReviews,
     SyncOutbox,
     SyncCursors,
   ],
@@ -182,7 +205,7 @@ class AppDatabase extends _$AppDatabase {
     : super(_wrapExecutor(executor ?? _openConnection()));
 
   @override
-  int get schemaVersion => 6;
+  int get schemaVersion => 7;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -205,6 +228,9 @@ class AppDatabase extends _$AppDatabase {
       if (from < 6) {
         await m.createTable(habits);
         await m.createTable(habitChecks);
+      }
+      if (from < 7) {
+        await m.createTable(weeklyReviews);
       }
     },
   );

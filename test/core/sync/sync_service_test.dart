@@ -20,6 +20,9 @@ import 'package:lifeforge/features/habits/data/drift_habit_repository.dart';
 import 'package:lifeforge/features/habits/data/habit_checks_remote.dart';
 import 'package:lifeforge/features/habits/data/habits_remote.dart';
 import 'package:lifeforge/features/habits/domain/habit.dart';
+import 'package:lifeforge/features/review/data/drift_weekly_review_repository.dart';
+import 'package:lifeforge/features/review/data/weekly_reviews_remote.dart';
+import 'package:lifeforge/features/review/domain/weekly_review.dart';
 import 'package:lifeforge/features/tracking/data/drift_time_entry_repository.dart';
 import 'package:lifeforge/features/tracking/data/time_entries_remote.dart';
 
@@ -1452,6 +1455,251 @@ void main() {
         expect(checks, hasLength(1));
         expect(checks.single.id, 'canonical-server-check');
         expect(checks.single.id, isNot(localCheck.id));
+      },
+    );
+  });
+
+  group('Phase 4 sync (weekly_reviews, S2)', () {
+    late DriftWeeklyReviewRepository reviewRepo;
+    late FakeWeeklyReviewsRemote reviewsRemote;
+    late SyncService reviewSync;
+    final monday = DateTime.utc(2026, 12, 7);
+    const areas = [
+      NeglectedArea(areaId: 'area-1', reason: NeglectReason.forgot),
+    ];
+
+    RemoteWeeklyReview remoteReview({
+      String id = 'review-remote',
+      String weekStart = '2026-12-07',
+      String updatedAt = '2026-12-13T21:00:00.000Z',
+      String? deletedAt,
+      String? lesson = 'Del servidor',
+    }) => RemoteWeeklyReview(
+      id: id,
+      weekStart: weekStart,
+      neglectedAreas: const [
+        NeglectedArea(areaId: 'area-2', reason: NeglectReason.other),
+      ],
+      lesson: lesson,
+      updatedAt: updatedAt,
+      deletedAt: deletedAt,
+      serverUpdatedAt: '2026-12-13T21:00:05.000Z',
+    );
+
+    setUp(() {
+      now = DateTime.utc(2026, 12, 13, 20);
+      reviewRepo = DriftWeeklyReviewRepository(
+        db,
+        clock: () => now,
+        idGenerator: () => 'review-${++idSeq}',
+      );
+      reviewsRemote = FakeWeeklyReviewsRemote();
+      reviewSync = SyncService(db, remote, weeklyReviewsRemote: reviewsRemote);
+    });
+
+    test(
+      'creates: pushes the exact wire payload and stores server marks',
+      () async {
+        final review = await reviewRepo.upsert(
+          weekStart: monday,
+          neglectedAreas: areas,
+          lesson: 'Agendar llamadas',
+        );
+        reviewsRemote.nextCursor = 'review-c1';
+        await reviewSync.syncAll();
+
+        final payload = reviewsRemote.pushed.single;
+        expect(payload.id, review.id);
+        expect(payload.toJson(), {
+          'week_start': '2026-12-07',
+          'neglected_areas': [
+            {'area_id': 'area-1', 'reason': 'forgot'},
+          ],
+          'lesson': 'Agendar llamadas',
+          'updated_at': now.toIso8601String(),
+          'deleted_at': null,
+        });
+        expect(await db.select(db.syncOutbox).get(), isEmpty);
+        final row = (await db.select(db.weeklyReviews).get()).single;
+        expect(row.serverUpdatedAt, '2026-12-09T12:05:00.000Z');
+
+        await reviewSync.syncAll();
+        expect(reviewsRemote.pulledSince, [null, 'review-c1']);
+      },
+    );
+
+    test('edits: pushes the new content for the same id', () async {
+      final created = await reviewRepo.upsert(
+        weekStart: monday,
+        neglectedAreas: areas,
+      );
+      await reviewSync.syncAll();
+
+      now = now.add(const Duration(hours: 2));
+      await reviewRepo.upsert(
+        weekStart: monday,
+        neglectedAreas: const [],
+        lesson: 'Editada',
+      );
+      await reviewSync.syncAll();
+
+      expect(reviewsRemote.pushed, hasLength(2));
+      final second = reviewsRemote.pushed.last;
+      expect(second.id, created.id);
+      expect(second.lesson, 'Editada');
+      expect(second.neglectedAreas, isEmpty);
+      expect(await db.select(db.syncOutbox).get(), isEmpty);
+    });
+
+    test('deletes: pushes deleted_at and keeps the row soft-deleted', () async {
+      final created = await reviewRepo.upsert(
+        weekStart: monday,
+        neglectedAreas: areas,
+      );
+      await reviewSync.syncAll();
+
+      now = now.add(const Duration(hours: 1));
+      await reviewRepo.delete(created.id);
+      await reviewSync.syncAll();
+
+      expect(reviewsRemote.pushed.last.deletedAt, now.toIso8601String());
+      final row = (await db.select(db.weeklyReviews).get()).single;
+      expect(row.deletedAt, now.toIso8601String());
+      expect(await reviewRepo.watchAll().first, isEmpty);
+      expect(await db.select(db.syncOutbox).get(), isEmpty);
+    });
+
+    test(
+      'redoing a deleted week pushes the same id with deleted_at null',
+      () async {
+        final created = await reviewRepo.upsert(
+          weekStart: monday,
+          neglectedAreas: areas,
+        );
+        await reviewRepo.delete(created.id);
+        await reviewSync.syncAll();
+
+        now = now.add(const Duration(days: 1));
+        await reviewRepo.upsert(weekStart: monday, neglectedAreas: areas);
+        await reviewSync.syncAll();
+
+        final last = reviewsRemote.pushed.last;
+        expect(last.id, created.id);
+        expect(last.deletedAt, isNull);
+        expect((await reviewRepo.watchAll().first).single.id, created.id);
+      },
+    );
+
+    test(
+      '409: drops the outbox entry and the pulled server review replaces the local one',
+      () async {
+        final local = await reviewRepo.upsert(
+          weekStart: monday,
+          neglectedAreas: areas,
+          lesson: 'Local',
+        );
+        reviewsRemote.putError = const SyncClientException(409);
+        reviewsRemote.pullResponseReviews = [remoteReview()];
+        await reviewSync.syncAll();
+
+        expect(await db.select(db.syncOutbox).get(), isEmpty);
+        final rows = await db.select(db.weeklyReviews).get();
+        expect(rows.single.id, 'review-remote');
+        expect(rows.single.id, isNot(local.id));
+        expect(rows.single.lesson, 'Del servidor');
+        expect(rows.single.serverUpdatedAt, '2026-12-13T21:00:05.000Z');
+      },
+    );
+
+    test(
+      '409 with no server copy yet keeps the local row for a later pull',
+      () async {
+        await reviewRepo.upsert(weekStart: monday, neglectedAreas: areas);
+        reviewsRemote.putError = const SyncClientException(409);
+        await reviewSync.syncAll();
+
+        expect(await db.select(db.syncOutbox).get(), isEmpty);
+        expect(await db.select(db.weeklyReviews).get(), hasLength(1));
+      },
+    );
+
+    test(
+      'pull inserts new reviews and soft-deleted ones with the cursor',
+      () async {
+        reviewsRemote.pullResponseReviews = [
+          remoteReview(id: 'r-a'),
+          remoteReview(
+            id: 'r-b',
+            weekStart: '2026-12-14',
+            deletedAt: '2026-12-15T10:00:00.000Z',
+          ),
+        ];
+        reviewsRemote.nextCursor = 'review-c2';
+        await reviewSync.syncAll();
+
+        expect(await db.select(db.weeklyReviews).get(), hasLength(2));
+        expect((await reviewRepo.watchAll().first).single.id, 'r-a');
+        final cursor = (await (db.select(
+          db.syncCursors,
+        )..where((t) => t.entity.equals('weekly_review'))).getSingle()).cursor;
+        expect(cursor, 'review-c2');
+      },
+    );
+
+    test(
+      'a network error on push keeps the pending review and skips the pull',
+      () async {
+        final local = await reviewRepo.upsert(
+          weekStart: monday,
+          neglectedAreas: areas,
+          lesson: 'Pendiente',
+        );
+        reviewsRemote.putError = const SyncNetworkException();
+        reviewsRemote.pullResponseReviews = [
+          remoteReview(id: local.id, lesson: 'Remota'),
+        ];
+        await reviewSync.syncAll();
+
+        // A network error stops the run before pulling and keeps the outbox.
+        expect(
+          (await db.select(db.weeklyReviews).get()).single.lesson,
+          'Pendiente',
+        );
+        expect(await db.select(db.syncOutbox).get(), hasLength(1));
+      },
+    );
+
+    test(
+      'pull applies last-edit-wins: older remote loses, newer wins',
+      () async {
+        final local = await reviewRepo.upsert(
+          weekStart: monday,
+          neglectedAreas: areas,
+          lesson: 'Local',
+        );
+        await reviewSync.syncAll();
+
+        reviewsRemote.pullResponseReviews = [
+          remoteReview(
+            id: local.id,
+            updatedAt: '2026-12-13T19:00:00.000Z',
+            lesson: 'Vieja',
+          ),
+        ];
+        await reviewSync.syncAll();
+        expect(
+          (await db.select(db.weeklyReviews).get()).single.lesson,
+          'Local',
+        );
+
+        reviewsRemote.pullResponseReviews = [
+          remoteReview(id: local.id, lesson: 'Nueva'),
+        ];
+        await reviewSync.syncAll();
+        expect(
+          (await db.select(db.weeklyReviews).get()).single.lesson,
+          'Nueva',
+        );
       },
     );
   });
