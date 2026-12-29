@@ -6,6 +6,9 @@ abstract interface class HabitCheckRepository {
   Stream<List<HabitCheck>> watchByHabit(String habitId);
 
   /// Watches active check-ins across all visible habits belonging to [goalId].
+  /// Watches all active check-ins across every habit.
+  Stream<List<HabitCheck>> watchAll();
+
   Stream<List<HabitCheck>> watchByGoal(String goalId);
 
   /// Marks [date] as completed for [habitId], reusing any soft-deleted row for

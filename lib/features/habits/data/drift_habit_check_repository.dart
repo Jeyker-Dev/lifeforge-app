@@ -58,7 +58,16 @@ class DriftHabitCheckRepository implements HabitCheckRepository {
   }
 
   @override
-  Stream<List<HabitCheck>> watchByGoal(String goalId) {
+  Stream<List<HabitCheck>> watchAll() => _watchWhere('1 = 1', const []);
+
+  @override
+  Stream<List<HabitCheck>> watchByGoal(String goalId) =>
+      _watchWhere('h.goal_id = ?', [Variable.withString(goalId)]);
+
+  Stream<List<HabitCheck>> _watchWhere(
+    String whereClause,
+    List<Variable<Object>> extra,
+  ) {
     final query = _db.customSelect(
       '''
       SELECT c.id,
@@ -74,13 +83,13 @@ class DriftHabitCheckRepository implements HabitCheckRepository {
       FROM habit_checks c
       INNER JOIN habits h ON h.id = c.habit_id
       LEFT JOIN goals g ON g.id = h.goal_id
-      WHERE h.goal_id = ?
+      WHERE $whereClause
         AND c.deleted_at IS NULL
         AND h.deleted_at IS NULL
         AND (g.id IS NULL OR g.deleted_at IS NULL)
       ORDER BY c.date ASC, c.id ASC
       ''',
-      variables: [Variable.withString(entityName), Variable.withString(goalId)],
+      variables: [Variable.withString(entityName), ...extra],
       readsFrom: {_db.habitChecks, _db.habits, _db.goals, _db.syncOutbox},
     );
     return query.watch().map((rows) => rows.map(_rowToCheck).toList());

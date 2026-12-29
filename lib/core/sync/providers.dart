@@ -232,6 +232,14 @@ final habitsByGoalStreamProvider = StreamProvider.family<List<Habit>, String>(
   (ref, goalId) => ref.watch(habitRepositoryProvider).watchByGoal(goalId),
 );
 
+final habitsStreamProvider = StreamProvider<List<Habit>>(
+  (ref) => ref.watch(habitRepositoryProvider).watchAll(),
+);
+
+final habitChecksStreamProvider = StreamProvider<List<HabitCheck>>(
+  (ref) => ref.watch(habitCheckRepositoryProvider).watchAll(),
+);
+
 final habitChecksByGoalStreamProvider =
     StreamProvider.family<List<HabitCheck>, String>(
       (ref, goalId) =>
