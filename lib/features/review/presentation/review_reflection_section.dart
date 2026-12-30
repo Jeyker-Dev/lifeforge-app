@@ -18,15 +18,49 @@ const _reasonLabels = <NeglectReason, String>{
 /// Spanish label of a [NeglectReason].
 String neglectReasonLabel(NeglectReason reason) => _reasonLabels[reason]!;
 
+/// Builds and persists a weekly review through [repository].
+///
+/// Includes only neglected areas that have a selected reason and stores a blank
+/// lesson as `null`. Always saves even when both are empty (S2, L14).
+Future<WeeklyReview> saveWeeklyReview({
+  required WeeklyReviewRepository repository,
+  required DateTime weekStart,
+  required List<AreaWeeklySummary> neglected,
+  required Map<String, NeglectReason> reasons,
+  required String lessonText,
+}) {
+  final lesson = lessonText.trim();
+  return repository.upsert(
+    weekStart: weekStart,
+    neglectedAreas: [
+      for (final a in neglected)
+        if (reasons[a.area.id] != null)
+          NeglectedArea(areaId: a.area.id, reason: reasons[a.area.id]!),
+    ],
+    lesson: lesson.isEmpty ? null : lesson,
+  );
+}
+
 /// Neglected areas with their reason, plus the weekly lesson (S4, S5, A1).
 ///
 /// Saves both with [WeeklyReviewRepository.upsert]. It is a plain column so
 /// the review flow can place it inside its own scroll view.
 class ReviewReflectionSection extends ConsumerStatefulWidget {
-  const ReviewReflectionSection({super.key, this.week});
+  const ReviewReflectionSection({super.key, this.week, this.footerBuilder});
 
   /// Week to review; defaults to the current week.
   final WeekRange? week;
+
+  /// Optional builder for trailing controls below the save button.
+  ///
+  /// Receives whether a save is in progress and a callback that runs the same
+  /// save logic as the "Guardar" button, returning `true` when it succeeds.
+  final Widget Function(
+    BuildContext context,
+    bool saving,
+    Future<bool> Function() save,
+  )?
+  footerBuilder;
 
   @override
   ConsumerState<ReviewReflectionSection> createState() =>
@@ -69,33 +103,33 @@ class _ReviewReflectionSectionState
     super.dispose();
   }
 
-  Future<void> _save(List<AreaWeeklySummary> neglected) async {
+  Future<bool> _save(
+    List<AreaWeeklySummary> neglected, {
+    bool showSuccess = true,
+  }) async {
+    if (_saving) return false;
     setState(() => _saving = true);
-    final lesson = _lessonController.text.trim();
     try {
-      await ref
-          .read(weeklyReviewRepositoryProvider)
-          .upsert(
-            weekStart: _range.startDate,
-            neglectedAreas: [
-              for (final a in neglected)
-                if (_reasons[a.area.id] != null)
-                  NeglectedArea(
-                    areaId: a.area.id,
-                    reason: _reasons[a.area.id]!,
-                  ),
-            ],
-            lesson: lesson.isEmpty ? null : lesson,
-          );
-      if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('Revisión guardada')));
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No se pudo guardar la revisión.')),
+      await saveWeeklyReview(
+        repository: ref.read(weeklyReviewRepositoryProvider),
+        weekStart: _range.startDate,
+        neglected: neglected,
+        reasons: _reasons,
+        lessonText: _lessonController.text,
       );
+      if (mounted && showSuccess) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Revisión guardada')));
+      }
+      return true;
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se pudo guardar la revisión.')),
+        );
+      }
+      return false;
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -152,6 +186,12 @@ class _ReviewReflectionSectionState
           onPressed: _saving ? null : () => _save(neglected),
           child: const Text('Guardar'),
         ),
+        if (widget.footerBuilder != null)
+          widget.footerBuilder!(
+            context,
+            _saving,
+            () => _save(neglected, showSuccess: false),
+          ),
       ],
     );
   }

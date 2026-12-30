@@ -170,12 +170,25 @@ class _Step1Body extends StatelessWidget {
               child: _AchievementTile(achievement: a),
             ),
         const SizedBox(height: 24),
-        ReviewReflectionSection(week: range),
-        const SizedBox(height: 24),
-        FilledButton(
-          key: const ValueKey('step1-next'),
-          onPressed: () => context.push(reviewPath(range.startDate, 'plan')),
-          child: const Text('Siguiente: ajustar el plan'),
+        ReviewReflectionSection(
+          week: range,
+          footerBuilder: (context, saving, save) => Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SizedBox(height: 24),
+              FilledButton(
+                key: const ValueKey('step1-next'),
+                onPressed: saving
+                    ? null
+                    : () async {
+                        final saved = await save();
+                        if (!saved || !context.mounted) return;
+                        context.push(reviewPath(range.startDate, 'plan'));
+                      },
+                child: const Text('Siguiente: ajustar el plan'),
+              ),
+            ],
+          ),
         ),
       ],
     );

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -12,6 +14,7 @@ import 'package:lifeforge/features/goals/domain/goal_action.dart';
 import 'package:lifeforge/features/review/domain/weekly_review.dart';
 import 'package:lifeforge/features/review/domain/weekly_review_repository.dart';
 import 'package:lifeforge/features/review/presentation/review_routes.dart';
+import 'package:lifeforge/features/tracking/domain/time_entry.dart';
 
 class _FakeBlocks implements TimeBlockRepository {
   _FakeBlocks(this.blocks);
@@ -57,9 +60,12 @@ class _FakeBlocks implements TimeBlockRepository {
 }
 
 class _FakeReviews implements WeeklyReviewRepository {
-  _FakeReviews(this.saved);
+  _FakeReviews(this.saved, {this.failUpsert = false, this.pendingUpsert});
 
   final WeeklyReview? saved;
+  final bool failUpsert;
+  final Completer<void>? pendingUpsert;
+  final upserts = <(DateTime, List<NeglectedArea>, String?)>[];
   var writes = 0;
 
   @override
@@ -75,7 +81,16 @@ class _FakeReviews implements WeeklyReviewRepository {
     String? lesson,
   }) async {
     writes++;
-    throw UnimplementedError();
+    upserts.add((weekStart, neglectedAreas, lesson));
+    if (pendingUpsert != null) await pendingUpsert!.future;
+    if (failUpsert) throw StateError('save failed');
+    return WeeklyReview(
+      id: saved?.id ?? 'r1',
+      weekStart: weekStart,
+      neglectedAreas: neglectedAreas,
+      lesson: lesson,
+      updatedAt: DateTime.utc(2026, 12, 2),
+    );
   }
 
   @override
@@ -127,9 +142,19 @@ void main() {
   Future<(_FakeBlocks, _FakeReviews)> pump(
     WidgetTester tester, {
     List<TimeBlock> nextBlocks = const [],
+    List<TimeBlock> weekBlocks = const [],
+    List<TimeEntry> weekEntries = const [],
+    WeeklyReview? initialReview,
+    bool useDefaultSaved = true,
+    bool failUpsert = false,
+    Completer<void>? pendingUpsert,
   }) async {
     final blocks = _FakeBlocks(nextBlocks);
-    final reviews = _FakeReviews(saved);
+    final reviews = _FakeReviews(
+      useDefaultSaved ? saved : initialReview,
+      failUpsert: failUpsert,
+      pendingUpsert: pendingUpsert,
+    );
     final router = GoRouter(
       initialLocation: reviewPath(monday),
       routes: [
@@ -160,10 +185,10 @@ void main() {
             (ref, goalId) => Stream.value(const <GoalAction>[]),
           ),
           weeklyTimeBlocksForWeekProvider.overrideWith(
-            (ref, week) => Stream.value(const <TimeBlock>[]),
+            (ref, week) => Stream.value(weekBlocks),
           ),
           weeklyTimeEntriesForWeekProvider.overrideWith(
-            (ref, week) => Stream.value(const []),
+            (ref, week) => Stream.value(weekEntries),
           ),
         ],
         child: MaterialApp.router(
@@ -188,6 +213,7 @@ void main() {
     expect(find.text('Paso 1 de 3 · Mira tu semana'), findsOneWidget);
 
     await tapKey(tester, 'step1-next');
+    expect(reviews.writes, 1);
     expect(find.text('Paso 2 de 3 · Ajustar el plan'), findsOneWidget);
     expect(find.byKey(const ValueKey('plan-block-b1')), findsOneWidget);
     // The plan shown is the week after the reviewed one.
@@ -205,7 +231,8 @@ void main() {
     await tapKey(tester, 'finish-review');
     expect(find.text('Pantalla Semana'), findsOneWidget);
     expect(blocks.upserts, isEmpty);
-    expect(reviews.writes, 0);
+    // Steps 2 and 3 do not write again; only step 1 saved.
+    expect(reviews.writes, 1);
   });
 
   testWidgets('"Omitir por ahora" jumps to step 3 without writing', (
@@ -213,12 +240,123 @@ void main() {
   ) async {
     final (blocks, reviews) = await pump(tester, nextBlocks: [block]);
     await tapKey(tester, 'step1-next');
+    expect(reviews.writes, 1);
 
     await tapKey(tester, 'step2-skip');
 
     expect(find.text('Paso 3 de 3 · Cierra la revisión'), findsOneWidget);
     expect(blocks.upserts, isEmpty);
-    expect(reviews.writes, 0);
+    expect(reviews.writes, 1);
+  });
+
+  testWidgets(
+    'step 1 next saves neglected areas and lesson before navigating',
+    (tester) async {
+      final start = DateTime(2026, 12, 2, 10).toUtc();
+      final (_, reviews) = await pump(
+        tester,
+        useDefaultSaved: false,
+        weekBlocks: [
+          TimeBlock(
+            id: 'wb1',
+            date: DateTime.utc(2026, 12, 2),
+            startAt: start,
+            endAt: start.add(const Duration(hours: 3)),
+            kind: TimeBlockKind.goal,
+            goalId: 'g1',
+            title: 'Llamar',
+            updatedAt: t0,
+          ),
+        ],
+        weekEntries: [
+          TimeEntry(
+            id: 'we1',
+            startedAt: start,
+            endedAt: start.add(const Duration(hours: 1)),
+            goalId: 'g1',
+            updatedAt: t0,
+          ),
+        ],
+      );
+
+      await tester.tap(find.text('Falta de tiempo'));
+      await tester.pump();
+      await tester.enterText(
+        find.byKey(const ValueKey('weekly-lesson-field')),
+        '  Bloquear llamadas en el calendario  ',
+      );
+      await tapKey(tester, 'step1-next');
+
+      expect(reviews.upserts, hasLength(1));
+      final (weekStart, neglected, lesson) = reviews.upserts.single;
+      expect(weekStart, monday);
+      expect(neglected, [
+        const NeglectedArea(areaId: 'a1', reason: NeglectReason.noTime),
+      ]);
+      expect(lesson, 'Bloquear llamadas en el calendario');
+      expect(find.text('Paso 2 de 3 · Ajustar el plan'), findsOneWidget);
+    },
+  );
+
+  testWidgets('step 1 next saves empty review with null lesson', (
+    tester,
+  ) async {
+    final (_, reviews) = await pump(tester, useDefaultSaved: false);
+
+    await tapKey(tester, 'step1-next');
+
+    expect(reviews.upserts, hasLength(1));
+    final (weekStart, neglected, lesson) = reviews.upserts.single;
+    expect(weekStart, monday);
+    expect(neglected, isEmpty);
+    expect(lesson, isNull);
+    expect(find.text('Paso 2 de 3 · Ajustar el plan'), findsOneWidget);
+  });
+
+  testWidgets('step 1 next shows error and stays on step 1 when save fails', (
+    tester,
+  ) async {
+    final (_, reviews) = await pump(
+      tester,
+      useDefaultSaved: false,
+      failUpsert: true,
+    );
+
+    await tapKey(tester, 'step1-next');
+
+    expect(reviews.upserts, hasLength(1));
+    expect(find.text('No se pudo guardar la revisión.'), findsOneWidget);
+    expect(find.text('Paso 1 de 3 · Mira tu semana'), findsOneWidget);
+    expect(find.text('Paso 2 de 3 · Ajustar el plan'), findsNothing);
+  });
+
+  testWidgets('step 1 buttons are disabled while saving', (tester) async {
+    final completer = Completer<void>();
+    final (_, reviews) = await pump(
+      tester,
+      useDefaultSaved: false,
+      pendingUpsert: completer,
+    );
+
+    final nextFinder = find.byKey(const ValueKey('step1-next'));
+    await tester.ensureVisible(nextFinder);
+    await tester.tap(nextFinder);
+    await tester.pump();
+
+    expect(tester.widget<FilledButton>(nextFinder).onPressed, isNull);
+    expect(
+      tester
+          .widget<FilledButton>(
+            find.byKey(const ValueKey('save-review-reflection')),
+          )
+          .onPressed,
+      isNull,
+    );
+    expect(reviews.writes, 1);
+
+    completer.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Paso 2 de 3 · Ajustar el plan'), findsOneWidget);
   });
 
   testWidgets('editing a block in step 2 saves through upsert', (tester) async {
