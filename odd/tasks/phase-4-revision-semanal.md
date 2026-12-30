@@ -28,7 +28,7 @@ Supuestos (decididos):
 | T4 | S4, S5, A1 | app | Done | ac1d955 (lifeforge, feat/phase-4, local) |
 | T5 | S1, S6, A2 | app | Done | 98d8e51 y corrección 2f3cabe (lifeforge, feat/phase-4, local) |
 | T6 | S7 | app | Done | c00f4a8 (lifeforge, feat/phase-4, local) |
-| T7 | S1, S8 | feature | Todo | — |
+| T7 | S1, S8 | feature | Done | sin commit: verificación de S8 (L16, L17); Keystone 189 |
 
 Orden: T1 → T2 → T3 → T4 → T5 → T6, con T7 como revisión final.
 
@@ -62,3 +62,4 @@ Orden: T1 → T2 → T3 → T4 → T5 → T6, con T7 como revisión final.
 - L26 (2026-12-30, respuesta a "¿Corregimos también la línea 37 de la doc de la API?"): "Sí, corregirla". La línea 37 de `lifeforge-api/docs/areas/weekly-reviews.md` decía que `week_start` no se obliga a ser lunes, lo cual era falso. Ahora dice que debe ser lunes y que la API responde 422 (`_monday_only` en `schemas.py`). Cambio sin commitear en `lifeforge-api`.
 - L27 (2026-12-30, respuesta a "¿Empezamos por el encabezado de supuestos?"): "Sí, empecemos por el encabezado". El encabezado pasa de "Supuestos (por confirmar)" a "Supuestos (decididos)". Los A1–A3 ya tienen decisión registrada: A1 en L8, A2 en L10, y A3 se usó en la implementación de T3 y T5 sin objeción. Cambio sin commitear.
 - L28 (2026-12-30, respuesta a "¿La dejamos local sin commitear, o la borramos del disco?"): "Déjala local, sin commitear". `linux/` queda en disco para correr la app en escritorio y fuera de git. Solo `android/` está versionado y los docs no tratan Linux como plataforma soportada. Si se necesita de nuevo, se regenera con `flutter create --platforms=linux .`.
+- L29 (2026-12-30, "corrige la fila de T7"): la fila de T7 decía "Todo" aunque L17 cerró S8 y Keystone 189 quedó en Done. Pasa a "Done" con evidencia en L16 y L17. T7 no tiene commit propio porque fue verificación.
