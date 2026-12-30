@@ -80,6 +80,12 @@ class _WeekScreenState extends ConsumerState<WeekScreen> {
         ),
         actions: [
           IconButton(
+            key: const ValueKey('start-review'),
+            tooltip: 'Revisar semana',
+            icon: const Icon(Icons.rate_review_outlined),
+            onPressed: () => context.push(reviewPath(_selectedWeek.startDate)),
+          ),
+          IconButton(
             tooltip: 'Cerrar sesión',
             icon: const Icon(Icons.logout),
             onPressed: () => ref.read(authControllerProvider.notifier).logout(),
@@ -144,15 +150,6 @@ class _WeekBody extends StatelessWidget {
         _ByGoalSection(
           areas: summary.areas,
           totalGoalsCount: summary.totalGoalsCount,
-        ),
-        const SizedBox(height: 16),
-        Align(
-          alignment: Alignment.center,
-          child: TextButton(
-            key: const ValueKey('start-review'),
-            onPressed: () => context.push(reviewPath(selectedWeek.startDate)),
-            child: const Text('Revisar semana'),
-          ),
         ),
       ],
     );

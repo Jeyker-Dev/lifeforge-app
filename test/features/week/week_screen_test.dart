@@ -3,6 +3,7 @@ import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:lifeforge/app/theme.dart';
 import 'package:lifeforge/core/db/app_database.dart';
 import 'package:lifeforge/core/db/database_provider.dart';
@@ -28,6 +29,7 @@ void main() {
     WidgetTester tester,
     AppDatabase db, {
     DateTime? todayOverride,
+    GoRouter? router,
   }) async {
     final store = InMemoryTokenStore(
       const AuthTokens(accessToken: 'a', refreshToken: 'r'),
@@ -74,7 +76,12 @@ void main() {
             (ref) => const Stream.empty(),
           ),
         ],
-        child: MaterialApp(theme: buildForgeTheme(), home: const WeekScreen()),
+        child: router == null
+            ? MaterialApp(theme: buildForgeTheme(), home: const WeekScreen())
+            : MaterialApp.router(
+                theme: buildForgeTheme(),
+                routerConfig: router,
+              ),
       ),
     );
     await tester.pumpAndSettle();
@@ -324,6 +331,20 @@ void main() {
       await pumpWeek(tester, db);
 
       expect(tester.takeException(), isNull);
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byTooltip('Revisar semana'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byTooltip('Cerrar sesión'),
+        ),
+        findsOneWidget,
+      );
       expect(find.text('Relaciones personales'), findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Llamar a mis padres todas las semanas sin falta'),
@@ -337,4 +358,96 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'AppBar review IconButton sits before logout and navigates to /review/<monday>',
+    (tester) async {
+      final db = AppDatabase(NativeDatabase.memory());
+      addTearDown(db.close);
+
+      String? pushedLocation;
+      final router = GoRouter(
+        initialLocation: '/week',
+        routes: [
+          GoRoute(path: '/week', builder: (_, _) => const WeekScreen()),
+          GoRoute(
+            path: '/review/:weekStart',
+            builder: (_, state) {
+              pushedLocation = state.uri.path;
+              return Scaffold(body: Text('Review ${state.uri.path}'));
+            },
+          ),
+        ],
+      );
+      addTearDown(router.dispose);
+
+      await pumpWeek(tester, db, router: router);
+
+      final reviewButton = find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byKey(const ValueKey('start-review')),
+      );
+      final logoutButton = find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byTooltip('Cerrar sesión'),
+      );
+
+      expect(reviewButton, findsOneWidget);
+      expect(tester.widget<IconButton>(reviewButton).tooltip, 'Revisar semana');
+      expect(
+        find.descendant(
+          of: find.byType(AppBar),
+          matching: find.byTooltip('Revisar semana'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(reviewButton).dx,
+        lessThan(tester.getTopLeft(logoutButton).dx),
+      );
+
+      await tester.tap(reviewButton);
+      await tester.pumpAndSettle();
+
+      expect(pushedLocation, '/review/2026-11-30');
+      expect(find.text('Review /review/2026-11-30'), findsOneWidget);
+
+      router.pop();
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Semana anterior'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(reviewButton);
+      await tester.pumpAndSettle();
+
+      expect(pushedLocation, '/review/2026-11-23');
+      expect(find.text('Review /review/2026-11-23'), findsOneWidget);
+    },
+  );
+
+  testWidgets('Revisar semana text does not exist in the screen body', (
+    tester,
+  ) async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    await pumpWeek(tester, db);
+
+    expect(
+      find.descendant(
+        of: find.byType(ListView),
+        matching: find.text('Revisar semana'),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byType(ListView),
+        matching: find.byKey(const ValueKey('start-review')),
+      ),
+      findsNothing,
+    );
+    expect(find.text('Revisar semana'), findsNothing);
+  });
 }
