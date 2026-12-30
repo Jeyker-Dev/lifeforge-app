@@ -15,10 +15,13 @@ const _reasonLabels = <NeglectReason, String>{
   NeglectReason.other: 'Otro',
 };
 
+/// Spanish label of a [NeglectReason].
+String neglectReasonLabel(NeglectReason reason) => _reasonLabels[reason]!;
+
 /// Neglected areas with their reason, plus the weekly lesson (S4, S5, A1).
 ///
-/// Saves both with [WeeklyReviewRepository.upsert]. Placing it inside the
-/// review flow and navigating to it is up to the caller (T5).
+/// Saves both with [WeeklyReviewRepository.upsert]. It is a plain column so
+/// the review flow can place it inside its own scroll view.
 class ReviewReflectionSection extends ConsumerStatefulWidget {
   const ReviewReflectionSection({super.key, this.week});
 
@@ -104,8 +107,8 @@ class _ReviewReflectionSectionState
     final hasPlan = summary.totalPlanned > Duration.zero;
     final neglected = findNeglectedAreas(summary);
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const _Title('Áreas descuidadas'),
         const SizedBox(height: 8),

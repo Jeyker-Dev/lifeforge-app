@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/sync/providers.dart';
@@ -9,6 +10,8 @@ import '../../habits/domain/habit_check.dart';
 import '../../home/presentation/area_ring_card.dart';
 import '../../week/domain/weekly_summary.dart';
 import '../domain/weekly_achievements.dart';
+import 'review_reflection_section.dart';
+import 'review_routes.dart';
 
 /// Weekly review step 1: "Mira tu semana" (S1, S3, A3).
 class ReviewStep1Screen extends ConsumerWidget {
@@ -56,7 +59,11 @@ class ReviewStep1Screen extends ConsumerWidget {
         habits: habitsAsync.value ?? const <Habit>[],
         checks: checksAsync.value ?? const <HabitCheck>[],
       );
-      body = _Step1Body(summary: summary, achievements: achievements);
+      body = _Step1Body(
+        range: range,
+        summary: summary,
+        achievements: achievements,
+      );
     }
 
     return Scaffold(
@@ -67,8 +74,13 @@ class ReviewStep1Screen extends ConsumerWidget {
 }
 
 class _Step1Body extends StatelessWidget {
-  const _Step1Body({required this.summary, required this.achievements});
+  const _Step1Body({
+    required this.range,
+    required this.summary,
+    required this.achievements,
+  });
 
+  final WeekRange range;
   final WeeklySummary summary;
   final List<WeeklyAchievement> achievements;
 
@@ -157,6 +169,14 @@ class _Step1Body extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 8),
               child: _AchievementTile(achievement: a),
             ),
+        const SizedBox(height: 24),
+        ReviewReflectionSection(week: range),
+        const SizedBox(height: 24),
+        FilledButton(
+          key: const ValueKey('step1-next'),
+          onPressed: () => context.push(reviewPath(range.startDate, 'plan')),
+          child: const Text('Siguiente: ajustar el plan'),
+        ),
       ],
     );
   }

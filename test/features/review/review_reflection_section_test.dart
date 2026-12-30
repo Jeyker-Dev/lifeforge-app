@@ -104,7 +104,12 @@ void main() {
         ],
         child: MaterialApp(
           theme: buildForgeTheme(),
-          home: const Scaffold(body: ReviewReflectionSection()),
+          home: const Scaffold(
+            body: SingleChildScrollView(
+              padding: EdgeInsets.all(16),
+              child: ReviewReflectionSection(),
+            ),
+          ),
         ),
       ),
     );

@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../app/theme.dart';
 import '../../../core/sync/providers.dart';
 import '../../auth/presentation/auth_controller.dart';
 import '../../goals/domain/goal.dart';
+import '../../review/presentation/review_routes.dart';
 import '../domain/weekly_summary.dart';
 import 'week_formatting.dart';
 
@@ -142,6 +144,15 @@ class _WeekBody extends StatelessWidget {
         _ByGoalSection(
           areas: summary.areas,
           totalGoalsCount: summary.totalGoalsCount,
+        ),
+        const SizedBox(height: 16),
+        Align(
+          alignment: Alignment.center,
+          child: TextButton(
+            key: const ValueKey('start-review'),
+            onPressed: () => context.push(reviewPath(selectedWeek.startDate)),
+            child: const Text('Revisar semana'),
+          ),
         ),
       ],
     );

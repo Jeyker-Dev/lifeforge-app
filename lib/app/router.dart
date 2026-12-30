@@ -9,6 +9,7 @@ import '../features/auth/presentation/login_screen.dart';
 import '../features/goals/presentation/goal_detail_screen.dart';
 import '../features/goals/presentation/goals_screen.dart';
 import '../features/home/presentation/home_screen.dart';
+import '../features/review/presentation/review_routes.dart';
 import '../features/week/presentation/week_screen.dart';
 
 final routerProvider = Provider<GoRouter>((ref) {
@@ -45,6 +46,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         parentNavigatorKey: rootNavigatorKey,
         builder: (context, state) => const AreasScreen(),
       ),
+      reviewRitualRoute(parentNavigatorKey: rootNavigatorKey),
       ShellRoute(
         navigatorKey: shellNavigatorKey,
         builder: (context, state, child) =>
