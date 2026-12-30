@@ -245,4 +245,27 @@ void main() {
     expect(find.byKey(const ValueKey('plan-empty')), findsOneWidget);
     expect(find.byKey(const ValueKey('step2-skip')), findsOneWidget);
   });
+
+  testWidgets('omits out-of-scope S7 texts across all ritual steps', (
+    tester,
+  ) async {
+    const forbidden = ['Visible en tu resumen anual', 'Guardado automático'];
+    void expectNone() {
+      for (final text in forbidden) {
+        expect(find.text(text), findsNothing);
+      }
+    }
+
+    await pump(tester, nextBlocks: [block]);
+    expect(find.text('Paso 1 de 3 · Mira tu semana'), findsOneWidget);
+    expectNone();
+
+    await tapKey(tester, 'step1-next');
+    expect(find.text('Paso 2 de 3 · Ajustar el plan'), findsOneWidget);
+    expectNone();
+
+    await tapKey(tester, 'step2-next');
+    expect(find.text('Paso 3 de 3 · Cierra la revisión'), findsOneWidget);
+    expectNone();
+  });
 }

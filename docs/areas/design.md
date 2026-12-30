@@ -22,7 +22,7 @@ Proyecto "LifeForge" (id `7502043679311247552`), design system "Forja cálida" (
 ## Pendientes
 
 - Detalle de meta: los títulos de las acciones se cortan con "…" ("Armar portafolio con 3 pr…"); deben ocupar dos líneas. El anillo usa ámbar y no el color del área: decidir la regla (ámbar = semana en curso).
-- Revisión semanal: Stitch agregó "Visible en tu resumen anual" y "Guardado automático", que no están en el alcance; quitarlos.
+- Revisión semanal (resuelto): "Visible en tu resumen anual" y "Guardado automático" no están en la app; cubierto por test de regresión en `test/features/review/review_ritual_test.dart` (S7, 4-T6).
 - Faltan los pasos 2 y 3 de la revisión semanal (ajustar el plan y cerrar la semana).
 
 - Hoy: se pidió en Stitch el espacio inferior para el FAB, el formato "1 h 30 min" en los anillos y las 5 áreas en grilla; la captura de `screens/hoy.png` es anterior a esa edición. Revisar que las etiquetas de los anillos no queden por debajo de 12px.
