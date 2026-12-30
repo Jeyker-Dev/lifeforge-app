@@ -13,7 +13,7 @@ Objetivo: ritual semanal guiado que muestra lo forjado, las áreas descuidadas y
 - S7. Fuera de alcance: "Visible en tu resumen anual" y "Guardado automático" (quitar de la pantalla, según `docs/areas/design.md`).
 - S8. Criterio de cierre: el dueño completa una revisión real y la ve sincronizada en la API.
 
-Supuestos (por confirmar):
+Supuestos (decididos):
 - A1. Umbral de "área descuidada": decidido en L8. Un área es descuidada cuando sus horas reales de la semana son menores al 50 % de sus horas planificadas. Sin horas planificadas no se marca.
 - A2. Pasos 2 y 3: paso 2 muestra el plan de la semana siguiente para editarlo; paso 3 cierra la revisión. Aprobado en L10.
 - A3. "Logros" se calculan desde datos existentes (horas, rachas, metas cumplidas) y no se guardan por separado.
@@ -60,3 +60,4 @@ Orden: T1 → T2 → T3 → T4 → T5 → T6, con T7 como revisión final.
 - L24 (2026-12-30): cambio de L23 hecho en Antigravity (commit `eb5cc45`, `feat/phase-4`, local, sin push). Verificado por Claude: format limpio, analyze sin issues, `flutter test` 234 passed. El icono `Icons.rate_review_outlined` va en la barra superior antes de "Cerrar sesión", con la key `start-review`, y se quitó el botón de texto del cuerpo. Antigravity cambió de `main` a `feat/phase-4` antes de editar; ambas ramas estaban en `2f3cabe`.
 - L25 (2026-12-30, respuesta a "¿Documentamos la limitación, o agregamos completedAt?"): "Documentar la limitación". Meta cumplida esta semana (A3 c) sigue usando `updatedAt`. Limitación: editar después una meta ya cumplida puede contarla como logro de la semana en que se editó. Documentado en el comentario de `computeWeeklyAchievements` (lib/features/review/domain/weekly_achievements.dart, cambio sin commitear). No hay cambios de datos, migraciones ni sync. `completedAt` queda como mejora futura si la necesitas.
 - L26 (2026-12-30, respuesta a "¿Corregimos también la línea 37 de la doc de la API?"): "Sí, corregirla". La línea 37 de `lifeforge-api/docs/areas/weekly-reviews.md` decía que `week_start` no se obliga a ser lunes, lo cual era falso. Ahora dice que debe ser lunes y que la API responde 422 (`_monday_only` en `schemas.py`). Cambio sin commitear en `lifeforge-api`.
+- L27 (2026-12-30, respuesta a "¿Empezamos por el encabezado de supuestos?"): "Sí, empecemos por el encabezado". El encabezado pasa de "Supuestos (por confirmar)" a "Supuestos (decididos)". Los A1–A3 ya tienen decisión registrada: A1 en L8, A2 en L10, y A3 se usó en la implementación de T3 y T5 sin objeción. Cambio sin commitear.
