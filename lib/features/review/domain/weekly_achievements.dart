@@ -39,7 +39,9 @@ class WeeklyAchievement {
 /// - (b) an active habit whose weekly streak, as of the end of the week, is at
 ///   least [minAchievementStreakWeeks] (uses [computeHabitStreak]);
 /// - (c) a goal in `completed` status whose `updatedAt` falls in the week
-///   (goals have no dedicated completion timestamp).
+///   (goals have no dedicated completion timestamp). Limitation: any later edit
+///   to a completed goal also moves `updatedAt`, so it can count as a win of
+///   the week in which it was edited.
 List<WeeklyAchievement> computeWeeklyAchievements({
   required WeeklySummary summary,
   required List<Goal> goals,
